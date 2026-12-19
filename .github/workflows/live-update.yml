@@ -1,0 +1,78 @@
+name: live-update
+
+# Installs an old copy (0.0.1) on a clean runner, then updates it from the real latest GitHub release.
+# Run by hand only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.12"
+      - name: Inno Setup
+        run: if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { throw "this runner has no Inno Setup 6, add a pinned download" }
+      - name: Build the app as version 0.0.1
+        run: |
+          python scripts/build_installer.py --as-version 0.0.1 --dist dist-old
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+      - name: Install it, with the data on its own folder
+        run: |
+          $p = Start-Process dist-old\GoodGlassSetup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$env:RUNNER_TEMP\setup.log`"", "/DATA=`"$env:RUNNER_TEMP\Chosen data`"" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 30
+          if ($p.ExitCode -ne 0) { throw "setup exit code $($p.ExitCode)" }
+          $home_ = Join-Path $env:LOCALAPPDATA "GoodGlass"
+          if (Test-Path "$home_\setup-failed.txt") { throw "library setup failed: $(Get-Content "$home_\setup-failed.txt")" }
+      - name: Index a sample folder through the installed app
+        run: |
+          $home_ = Join-Path $env:LOCALAPPDATA "GoodGlass"
+          New-Item -ItemType Directory -Force "$home_\app\tests" | Out-Null
+          Copy-Item tests\ci_check.py "$home_\app\tests\"
+          Push-Location "$home_\app"
+          & "$home_\venv\Scripts\python.exe" tests\ci_check.py "$env:RUNNER_TEMP\Sample shoot" --move-to "$env:RUNNER_TEMP\Moved data"
+          if ($LASTEXITCODE -ne 0) { throw "check failed" }
+      - name: Update from the real latest release
+        run: |
+          python tests/update_check.py --live
+          if ($LASTEXITCODE -ne 0) { throw "live update check failed" }
+      - name: Logs
+        if: failure()
+        run: |
+          Get-Content "$env:LOCALAPPDATA\GoodGlass\setup-log.txt" -Tail 60 -ErrorAction SilentlyContinue
+          Get-Content "$env:RUNNER_TEMP\before-update.log" -Tail 60 -ErrorAction SilentlyContinue
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Build the app as version 0.0.1
+        run: python3 scripts/build_installer.py --as-version 0.0.1 --dist dist-old
+      - name: Install it
+        env:
+          MEDIA_INDEX_APPS_DIR: ${{ runner.temp }}/Applications
+          MEDIA_INDEX_NO_OPEN: "1"
+          MEDIA_INDEX_ZIP: file://${{ github.workspace }}/dist-old/GoodGlass-mac.zip
+        run: |
+          set -o pipefail
+          bash dist-old/install.sh 2>&1 | tail -60
+      - name: Open the app like a double-click, and index a sample folder through it
+        run: |
+          open --env MEDIA_INDEX_NO_BROWSER=1 "$RUNNER_TEMP/Applications/GoodGlass.app"
+          APPH="$HOME/Library/Application Support/GoodGlass"
+          mkdir -p "$APPH/app/tests" && cp tests/ci_check.py "$APPH/app/tests/"
+          cd "$APPH/app" && "$APPH/venv/bin/python" tests/ci_check.py "$RUNNER_TEMP/Sample shoot" --move-to "$RUNNER_TEMP/Moved data"
+      - name: Update from the real latest release
+        env:
+          MEDIA_INDEX_APPS_DIR: ${{ runner.temp }}/Applications
+        run: python3 tests/update_check.py --live
+      - name: Logs
+        if: failure()
+        run: cat "$HOME/Library/Logs/GoodGlass update.log" "$RUNNER_TEMP/before-update.log" "$HOME/Library/Logs/GoodGlass.log" || true
