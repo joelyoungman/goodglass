@@ -1,0 +1,224 @@
+name: installers
+
+# Builds both installers, installs an older copy of each on a clean runner, indexes a sample folder through the app, then
+# updates it to the new version with the Update button's own code.
+# A v* tag that passes publishes them as a GitHub release (the installed app's Update button reads the latest one).
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths: ["**.py", "**.html", "installer/**", "pyproject.toml", "uv.lock", ".github/workflows/installers.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.12"
+      - name: Inno Setup
+        run: if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { throw "this runner has no Inno Setup 6, add a pinned download" }
+      - name: Build GoodGlassSetup.exe, and the same app as version 0.0.1 to update from
+        run: |
+          python scripts/build_installer.py --as-version 0.0.1 --dist dist-old
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+          python scripts/build_installer.py
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+      - name: Install it, as someone double-clicking would (silently here), with the data on its own folder
+        run: |
+          $p = Start-Process dist-old\GoodGlassSetup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$env:RUNNER_TEMP\setup.log`"", "/DATA=`"$env:RUNNER_TEMP\Chosen data`"" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 30
+          if ($p.ExitCode -ne 0) { throw "setup exit code $($p.ExitCode)" }
+          $home_ = Join-Path $env:LOCALAPPDATA "GoodGlass"
+          Get-Content "$home_\setup-log.txt" -Tail 5
+          if (Test-Path "$home_\setup-failed.txt") { throw "library setup failed: $(Get-Content "$home_\setup-failed.txt")" }
+          if (-not (Test-Path "$home_\data-location.txt")) { throw "no data-location.txt" }
+          if (-not (Test-Path "$env:RUNNER_TEMP\Chosen data")) { throw "the chosen data folder wasn't made" }
+          if (-not (Test-Path "$home_\venv\Scripts\pythonw.exe")) { throw "no venv" }
+          if (-not (Test-Path "$home_\app\LICENSE.txt")) { throw "no LICENSE.txt" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GoodGlass.lnk")) { throw "no Start menu shortcut" }
+          Get-ChildItem $home_
+      - name: Index a sample folder through the installed app
+        run: |
+          $home_ = Join-Path $env:LOCALAPPDATA "GoodGlass"
+          New-Item -ItemType Directory -Force "$home_\app\tests" | Out-Null
+          Copy-Item tests\ci_check.py "$home_\app\tests\"
+          Push-Location "$home_\app"
+          & "$home_\venv\Scripts\python.exe" tests\ci_check.py "$env:RUNNER_TEMP\Sample shoot" --move-to "$env:RUNNER_TEMP\Moved data"
+          if ($LASTEXITCODE -ne 0) { throw "check failed" }
+      - name: The other checks, with the installed libraries
+        run: |
+          $home_ = Join-Path $env:LOCALAPPDATA "GoodGlass"
+          $env:GOODGLASS_MODELS = "$home_\app\models"
+          foreach ($t in "index_check", "app_check", "disk_space_check", "coach_check", "shoot_tip_check") {
+            & "$home_\venv\Scripts\python.exe" "tests\$t.py"
+            if ($LASTEXITCODE -ne 0) { throw "$t failed" }
+          }
+      - name: The Update button, over that copy and its library
+        if: ${{ !cancelled() }}
+        run: |
+          $v = (Select-String -Path webui.py -Pattern '^VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          python tests/update_check.py --release dist --version $v
+          if ($LASTEXITCODE -ne 0) { throw "update check failed" }
+      - name: An update that can't finish puts the old version back
+        if: ${{ !cancelled() }}
+        run: |
+          python tests/update_check.py --release dist --version 99.0.0 --broken
+          if ($LASTEXITCODE -ne 0) { throw "failed-update check failed" }
+      - name: Setup logs
+        if: always()
+        run: |
+          Get-Content "$env:LOCALAPPDATA\GoodGlass\setup-log.txt" -Tail 40 -ErrorAction SilentlyContinue
+          Get-Content "$env:RUNNER_TEMP\before-update.log" -Tail 40 -ErrorAction SilentlyContinue
+      - name: Uninstall quietly (keeps the data)
+        run: |
+          $home_ = Join-Path $env:LOCALAPPDATA "GoodGlass"
+          $p = Start-Process "$home_\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          Start-Sleep 3
+          if (Test-Path "$home_\venv") { throw "venv is still there" }
+          if (-not (Test-Path "$env:RUNNER_TEMP\Moved data\media-index.db")) { throw "the data went" }
+          if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\GoodGlass.lnk") { throw "Start menu shortcut is still there" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: GoodGlassSetup
+          path: dist/GoodGlassSetup.exe
+
+  mac:
+    # Apple Silicon. macOS 26 is what a new MacBook ships with.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Build GoodGlass-mac.zip, and the same app as version 0.0.1 to update from
+        run: |
+          python3 scripts/build_installer.py --as-version 0.0.1 --dist dist-old
+          python3 scripts/build_installer.py
+      - name: Check the installer app in the zip
+        run: |
+          mkdir -p "$RUNNER_TEMP/Downloads"
+          ditto -x -k dist/GoodGlass-mac.zip "$RUNNER_TEMP/Downloads"
+          INST="$RUNNER_TEMP/Downloads/GoodGlass/Install GoodGlass.app"
+          codesign --verify --verbose "$INST"
+          lipo -archs "$INST/Contents/MacOS/applet" | grep -qw arm64 || { echo "installer is not native arm64"; exit 1; }
+          test -f "$RUNNER_TEMP/Downloads/GoodGlass/LICENSE.txt" && test -f "$RUNNER_TEMP/Downloads/GoodGlass/THIRD-PARTY.md"
+          UNINST="$RUNNER_TEMP/Downloads/GoodGlass/Uninstall GoodGlass.app"
+          codesign --verify --verbose "$UNINST"
+          lipo -archs "$UNINST/Contents/MacOS/applet" | grep -qw arm64 || { echo "uninstaller is not native arm64"; exit 1; }
+      - name: Install (what the installer app and the Update button run)
+        env:
+          MEDIA_INDEX_APPS_DIR: ${{ runner.temp }}/Applications
+          MEDIA_INDEX_NO_OPEN: "1"
+          MEDIA_INDEX_ZIP: file://${{ github.workspace }}/dist-old/GoodGlass-mac.zip
+        run: |
+          set -o pipefail
+          bash dist-old/install.sh 2>&1 | tail -60
+          APP="$RUNNER_TEMP/Applications/GoodGlass.app"
+          plutil -lint "$APP/Contents/Info.plist"
+          codesign --verify --verbose "$APP"
+          sw_vers
+          # Must be a native Apple Silicon app: these runners have Rosetta, a customer's Mac may not.
+          EXE="$APP/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$APP/Contents/Info.plist")"
+          lipo -archs "$EXE" | grep -qw arm64 || { echo "launcher is not native arm64"; exit 1; }
+          "$HOME/Library/Application Support/GoodGlass/ffmpeg/ffmpeg" -hide_banner -encoders | grep -E "videotoolbox|libx264"
+          du -sh "$HOME/Library/Application Support/GoodGlass"/*
+      - name: Open the app like a double-click, and index a sample folder through it
+        run: |
+          open --env MEDIA_INDEX_NO_BROWSER=1 "$RUNNER_TEMP/Applications/GoodGlass.app"
+          APPH="$HOME/Library/Application Support/GoodGlass"
+          mkdir -p "$APPH/app/tests" && cp tests/ci_check.py "$APPH/app/tests/"
+          cd "$APPH/app" && "$APPH/venv/bin/python" tests/ci_check.py "$RUNNER_TEMP/Sample shoot" --move-to "$RUNNER_TEMP/Moved data"
+      - name: Cull's folder button opens the picker in front, and the chosen shoot shows its photos
+        run: |
+          open --env MEDIA_INDEX_NO_BROWSER=1 "$RUNNER_TEMP/Applications/GoodGlass.app"
+          curl -fs --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/api/ping
+          APPH="$HOME/Library/Application Support/GoodGlass"
+          cp tests/mac_picker_check.py "$APPH/app/tests/"
+          cd "$APPH/app" && "$APPH/venv/bin/python" tests/mac_picker_check.py Safari "$HOME/Pictures/Picked shoot" "$RUNNER_TEMP/picker"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: failure()
+        with:
+          name: picker-screenshots
+          path: ${{ runner.temp }}/picker
+          if-no-files-found: ignore
+      - name: MCP service at login (a LaunchAgent), then off again; the pickers' AppleScript compiles
+        run: |
+          APPH="$HOME/Library/Application Support/GoodGlass"
+          cd "$APPH/app"
+          for s in MAC_CHOOSE_FOLDER MAC_CHOOSE_APP; do
+            osacompile -o "$RUNNER_TEMP/$s.scpt" -e "$("$APPH/venv/bin/python" -c "import desktop; print(desktop.$s)")"
+          done
+          "$APPH/venv/bin/python" -c "import desktop; print(desktop.set_login_item('ci', 'mcp_server.py', ['--http']))"
+          plutil -lint "$HOME/Library/LaunchAgents/nz.co.gbiz.goodglass.ci.plist"
+          plutil -p "$HOME/Library/LaunchAgents/nz.co.gbiz.goodglass.ci.plist"
+          "$APPH/venv/bin/python" -c "import desktop; desktop.set_login_item('ci', 'mcp_server.py', enabled=False); assert not desktop.login_item('ci')"
+      - name: The other checks, with the installed libraries
+        run: |
+          APPH="$HOME/Library/Application Support/GoodGlass"
+          for t in index_check app_check disk_space_check coach_check shoot_tip_check; do
+            GOODGLASS_MODELS="$APPH/app/models" "$APPH/venv/bin/python" "tests/$t.py"
+          done
+      - name: The Update button, over that copy and its library
+        if: ${{ !cancelled() }}
+        env:
+          MEDIA_INDEX_APPS_DIR: ${{ runner.temp }}/Applications
+        run: python3 tests/update_check.py --release dist --version "$(sed -n 's/^VERSION = "\(.*\)"/\1/p' webui.py)"
+      - name: An update that can't finish puts the old version back
+        if: ${{ !cancelled() }}
+        env:
+          MEDIA_INDEX_APPS_DIR: ${{ runner.temp }}/Applications
+        run: python3 tests/update_check.py --release dist --version 99.0.0 --broken
+      - name: Update log
+        if: always()
+        run: cat "$HOME/Library/Logs/GoodGlass update.log" "$RUNNER_TEMP/before-update.log" || true
+      - name: Uninstall (what "Uninstall GoodGlass" runs), deleting the library
+        run: |
+          APPH="$HOME/Library/Application Support/GoodGlass"
+          bash "$APPH/app/installer/mac/uninstall-mac.sh" --info
+          MEDIA_INDEX_APPS_DIR="$RUNNER_TEMP/Applications" bash "$APPH/app/installer/mac/uninstall-mac.sh" --delete-data
+          test ! -d "$RUNNER_TEMP/Applications/GoodGlass.app" || { echo "the app is still there"; exit 1; }
+          test ! -d "$APPH" || { ls -la "$APPH"; echo "GoodGlass's folder is still there"; exit 1; }
+          test ! -d "$RUNNER_TEMP/Moved data" || { echo "the library is still there"; exit 1; }
+          ls "$HOME/Library/LaunchAgents/" | grep -v goodglass || true
+      - name: App log
+        if: always()
+        run: cat "$HOME/Library/Logs/GoodGlass.log" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: matrix.os == 'macos-15'
+        with:
+          name: GoodGlass-mac
+          path: |
+            dist/GoodGlass-mac.zip
+            dist/install.sh
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: >-
+            Windows: download GoodGlassSetup.exe and run it (if Windows warns about an unknown publisher, click
+            More info, then Run anyway). Mac (Apple Silicon): download GoodGlass-mac.zip, unzip it and double-click
+            Install GoodGlass (Read me first explains the one-time Open Anyway step). Already installed: click Update in the app.
+        # A draft: it's published by hand once someone has looked at it. Until then no installed copy sees it.
+        run: |
+          V="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' webui.py)"
+          [ "$GITHUB_REF_NAME" = "v$V" ] || { echo "the tag is $GITHUB_REF_NAME but the app says $V"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" GoodGlassSetup.exe GoodGlass-mac.zip install.sh --draft --title "GoodGlass $GITHUB_REF_NAME" --notes "$NOTES"

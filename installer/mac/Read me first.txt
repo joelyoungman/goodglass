@@ -1,0 +1,25 @@
+GOODGLASS: INSTALLING
+
+1. Double-click "Install GoodGlass".
+
+2. The first time, macOS says it can't check it, because it isn't from the App Store. That's expected:
+     - click "Done" (not "Move to Bin"),
+     - open System Settings > Privacy & Security,
+     - scroll down to the message about "Install GoodGlass" and click "Open Anyway",
+     - confirm with Touch ID or your password.
+
+3. Click "Install". It takes a few minutes the first time. When it says it's done, click "Open GoodGlass".
+
+From then on, open GoodGlass from Applications or Launchpad like any app. When there's a new version,
+GoodGlass shows an Update button: one click and it updates itself.
+
+The first time you index photos, GoodGlass downloads its image model (about 4.3 GB) once.
+Needs a Mac with Apple Silicon (M1 or later) and macOS 15 or later.
+
+Your library (the index, previews and image model, several GB) is kept in ~/Library/Application Support/GoodGlass.
+To keep it on another drive, use Move data in GoodGlass's Settings.
+
+To uninstall: double-click "Uninstall GoodGlass" (in this folder; macOS asks about it the first time, as in step 2).
+It removes the app and asks whether to delete your library too: keep it if you might reinstall, and GoodGlass
+carries on where you left off. Your photos and videos are never touched. Without this folder, in Terminal:
+  bash ~/Library/Application\ Support/GoodGlass/app/installer/mac/uninstall-mac.sh
