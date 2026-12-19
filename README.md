@@ -4,7 +4,7 @@ Find the good shots, in one shoot or a whole lifetime of photos. On your own com
 exactly as they were.
 
 - **Cull a shoot.** Choose any folder. GoodGlass groups the bursts, suggests the best of each moment and says why, and
-  flags the blurry and eyes-closed frames. Pick, reject and star with Lightroom's keys, then copy your picks to a Selects
+  flags the blurry and eyes-closed frames. Pick, reject and star with quick keys, then copy your picks to a Selects
   folder. RAW and JPEG stay together, and videos are in there too.
 - **Search your library.** Type "band on stage with lights" and find it, in photos and videos. Name people once and find
   every photo of them. Track down duplicates, blurry shots and files that no longer open.
