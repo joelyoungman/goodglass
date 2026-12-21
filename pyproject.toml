@@ -1,6 +1,6 @@
 [project]
 name = "goodglass"
-version = "2.0.1"
+version = "2.0.2"
 description = "GoodGlass: cull a shoot or search a lifetime of photos and videos. Local, no cloud."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
