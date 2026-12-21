@@ -8,6 +8,7 @@ or copy out. Nothing is ever hard-deleted.
   .venv\\Scripts\\pythonw webui.py --open  what the GoodGlass shortcut runs: no console, opens its own
                                          window, and stops a few minutes after that window is closed
 """
+import base64
 import hashlib
 import json
 import os
@@ -219,6 +220,12 @@ def guard(request):
     return None
 
 
+def safe_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 def endpoint(fn):
     async def wrapped(request):
         _seen["ticks"] = 0
@@ -226,9 +233,7 @@ def endpoint(fn):
             response = guard(request) or await fn(request)
         except desktop.PickerError as e:
             response = JSONResponse({"error": str(e)}, 500)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        return response
+        return safe_headers(response)
     return wrapped
 
 
@@ -245,15 +250,19 @@ def run_sync(fn, *args):
 # ---------- views ----------
 
 # The page may only load from and talk to this server: even if something ever slipped a script into it,
-# that script couldn't send photos anywhere. Inline script/style are ours (webui.html is one file).
+# that script couldn't send photos anywhere. Only webui.html's own script block runs, known by its hash (so no
+# onclick="..." attributes in the page: they'd be refused). Inline style is ours (webui.html is one file).
 CSP = (
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "default-src 'self'; script-src 'sha256-{script}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
     "media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 
 async def page(request):
-    return FileResponse(mi.ROOT / "webui.html", headers={"Cache-Control": "no-store", "Content-Security-Policy": CSP})
+    html = (mi.ROOT / "webui.html").read_text("utf-8")  # line ends become \n, as browsers hash them
+    script = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    csp = CSP.format(script=base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode())
+    return Response(html, media_type="text/html", headers={"Cache-Control": "no-store", "Content-Security-Policy": csp})
 
 
 def _scan_disk():
@@ -479,13 +488,12 @@ def _run_index(target):
     problem = mi.model_space_problem()
     if problem:
         raise mi.DiskFull(problem)
-    log = open(INDEX_LOG, "w", encoding="utf-8")
-    _index["folder"] = target[0] if len(target) == 1 else None
-    _index["proc"] = subprocess.Popen(
-        [sys.executable, "-u", str(mi.ROOT / "mediaindex.py"), "index", *target],
-        cwd=mi.ROOT, stdout=log, stderr=subprocess.STDOUT, **desktop.popen_kwargs(low=True),
-    )
-    log.close()
+    with open(INDEX_LOG, "w", encoding="utf-8") as log:
+        _index["folder"] = target[0] if len(target) == 1 else None
+        _index["proc"] = subprocess.Popen(
+            [sys.executable, "-u", str(mi.ROOT / "mediaindex.py"), "index", *target],
+            cwd=mi.ROOT, stdout=log, stderr=subprocess.STDOUT, **desktop.popen_kwargs(low=True),
+        )
     _index["was_running"] = True
 
 
@@ -1159,10 +1167,14 @@ async def similar(request):
 
 def _groups(kind, folder):
     key = (kind, folder)
-    if key not in _dupes:
-        _dupes[key] = (mi.exact_duplicates(folder) if kind == "exact" else mi.video_duplicates(folder) if kind == "videos"
-                       else mi.near_duplicates(folder, kind))
-    return _dupes[key]
+    groups = _dupes.get(key)
+    if groups is None:
+        since = _dupes.setdefault("since", object())  # gone if an action clears _dupes while this looks: then it's out of date
+        groups = (mi.exact_duplicates(folder) if kind == "exact" else mi.video_duplicates(folder) if kind == "videos"
+                  else mi.near_duplicates(folder, kind))
+        if _dupes.get("since") is since:
+            _dupes[key] = groups
+    return groups
 
 
 async def duplicates(request):
@@ -2513,16 +2525,16 @@ async def disk_error(request, e):
     """Any request that failed because the disk is full says so on the page (a pick that couldn't be saved, say)."""
     if not mi.disk_full(e):
         raise e
-    return JSONResponse({"error": str(e) if isinstance(e, mi.DiskFull) else
-                         f"{desktop.disk_name(mi.DATA, True)} is full, so that couldn't be saved. Free up some space, then try again."}, 507)
+    return safe_headers(JSONResponse({"error": str(e) if isinstance(e, mi.DiskFull) else
+                         f"{desktop.disk_name(mi.DATA, True)} is full, so that couldn't be saved. Free up some space, then try again."}, 507))
 
 
 async def download_error(request, e):
-    return JSONResponse({"error": str(e)}, 502)
+    return safe_headers(JSONResponse({"error": str(e)}, 502))
 
 
 async def library_error(request, e):
-    return JSONResponse({"error": str(e)}, 409)
+    return safe_headers(JSONResponse({"error": str(e)}, 409))
 
 
 app = Starlette(exception_handlers={mi.LibraryProblem: library_error, mi.DiskFull: disk_error, OSError: disk_error, sqlite3.OperationalError: disk_error,

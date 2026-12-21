@@ -11,6 +11,7 @@ The old folder is left as it was until you remove it from Settings (or yourself)
   python movedata.py --to "D:\\GoodGlass data" --go     # move (GoodGlass must be closed)
 """
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -205,8 +206,10 @@ def _move(source, target, say):
         if made:
             shutil.rmtree(target, ignore_errors=True)
         else:  # an empty folder that was there before: empty it again
-            for p in target.iterdir():
-                shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):  # what went wrong first is what the person needs to hear
+                for p in list(target.iterdir()):
+                    with contextlib.suppress(OSError):
+                        shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
         raise
     finally:
         watch.close()

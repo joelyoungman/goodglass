@@ -1901,15 +1901,17 @@ def face_matches():
     return _matches["value"]
 
 
-def person_paths(name):
+def person_paths(name, matches=None, clusters=None):
     """{path: "named" | "likely"}. Named: you named a face in it. Likely: an unnamed face in it matches this
-    person's named faces, or is in a face group that is mostly this person."""
+    person's named faces, or is in a face group that is mostly this person. matches and clusters: face_matches() and
+    _cluster_names(), from a caller that asks about many people."""
     db = open_db()
     out = {}
-    match = next((n for n in face_matches() if n.lower() == name.lower()), None)
-    for path in face_matches().get(match, ()):
+    matches = face_matches() if matches is None else matches
+    match = next((n for n in matches if n.lower() == name.lower()), None)
+    for path in matches.get(match, ()):
         out[path] = "likely"
-    clusters = [c for c, n in _cluster_names(db).items() if n.lower() == name.lower()]
+    clusters = [c for c, n in (_cluster_names(db) if clusters is None else clusters).items() if n.lower() == name.lower()]
     if clusters:
         marks = ",".join("?" * len(clusters))
         for (path,) in db.execute(
@@ -1953,8 +1955,9 @@ def people():
     db = open_db()
     names = [r[0] for r in db.execute("SELECT DISTINCT person FROM faces WHERE person IS NOT NULL ORDER BY person")]
     out = []
+    matches, clusters = face_matches(), _cluster_names(db)
     for n in names:
-        paths = person_paths(n)
+        paths = person_paths(n, matches, clusters)
         face = db.execute(
             "SELECT id FROM faces WHERE person = ? AND embedding IS NOT NULL ORDER BY score * w DESC LIMIT 1", (n,)
         ).fetchone()
@@ -2112,9 +2115,10 @@ def _where(folder=None, date_from=None, date_to=None, camera=None, color=None, m
     """SQL filter on photos for search and filter_photos. Dates are prefixes: '2018', '2018-12', '2018-12-24'.
     lens is part of the lens's name; settings are SETTING_FILTERS (iso_min=800, aperture_max=2.8, shutter_max=1/500...)."""
     sql, params = ["path LIKE ? ESCAPE '!'"], [under(folder)]
+    part = lambda text: "%" + text.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"  # as typed: no wildcards
     if lens:
-        sql.append("lens LIKE ?")
-        params.append(f"%{lens}%")
+        sql.append("lens LIKE ? ESCAPE '!'")
+        params.append(part(lens))
     for name, value in settings.items():
         if name not in SETTING_FILTERS:
             raise TypeError(f"unknown filter {name}")
@@ -2129,8 +2133,8 @@ def _where(folder=None, date_from=None, date_to=None, camera=None, color=None, m
         sql.append("substr(taken, 1, length(?)) <= ?")
         params += [date_to, date_to]
     if camera:
-        sql.append("(camera LIKE ? OR lens LIKE ?)")
-        params += [f"%{camera}%", f"%{camera}%"]
+        sql.append("(camera LIKE ? ESCAPE '!' OR lens LIKE ? ESCAPE '!')")
+        params += [part(camera), part(camera)]
     if color:
         if color.lower() not in COLORS:
             raise ValueError(f"color must be one of {', '.join(COLORS)}")
@@ -3143,6 +3147,16 @@ def _looks(sources):
     return out
 
 
+def _marks(db, keys):
+    """{shot key: (rating, flag)} for the shots of these that have a mark."""
+    out = {}
+    for i in range(0, len(keys), 500):
+        chunk = keys[i : i + 500]
+        for k, r, f in db.execute(f"SELECT shot, rating, flag FROM marks WHERE shot IN ({','.join('?' * len(chunk))})", chunk):
+            out[k] = (r, f)
+    return out
+
+
 def shoot(folder):
     """Every shot in a folder (and its subfolders), in time order, split into moments, with the suggested best of
     each moment, plain reasons, problems and your marks. A RAW and its JPEG twin are one shot, judged by the JPEG.
@@ -3200,7 +3214,7 @@ def shoot(folder):
     kind = shoot_kind(folder) or "general"
     best_of = {}
     excluded = check_excluded(folder, shots)
-    marks = {k: (r, f) for k, r, f in db.execute("SELECT shot, rating, flag FROM marks")} if shots else {}
+    marks = _marks(db, [s["key"] for s in shots])
     out = []
     for gid, g in enumerate(_moments(shots)):
         pick, reasons, scores, soft, sharpest = (judge_group([s["source"] for s in g], quality) if len(g) > 1
@@ -3321,7 +3335,7 @@ def shoot_videos(folder):
     db = open_db()
     rows = db.execute("SELECT path, duration, width, height, taken, size FROM videos WHERE error IS NULL"
                       " AND path LIKE ? ESCAPE '!'", (under(folder),)).fetchall()
-    marks = {k: (r, f) for k, r, f in db.execute("SELECT shot, rating, flag FROM marks")} if rows else {}
+    marks = _marks(db, [os.path.normcase(r[0]) for r in rows])
     out = []
     for path, seconds, w, h, taken, size in rows:
         if in_deletes(path):
@@ -3423,7 +3437,7 @@ def check_excluded(folder, shots):
         return set()
     keys = {s["key"] for s in shots}
     ids = {p for p, _ in people}
-    checked = {(k, p) for k, p in db.execute("SELECT shot, person FROM cull_checked") if p in ids}
+    checked = set(db.execute(f"SELECT shot, person FROM cull_checked WHERE person IN ({','.join('?' * len(ids))})", list(ids)))
     faces = [(k, v) for k, _, v in _shoot_faces(folder) if k in keys]
     hits, looked = set(), set()
     for person, pv in people:
@@ -3467,13 +3481,12 @@ def stop_excluding(person):
 
 def mark_shots(keys, rating=None, flag=None):
     """Set stars (0-5) and/or the pick/reject flag ("" clears it) on shots, by shot_key."""
-    db = open_db()
-    for key in keys:
-        db.execute("INSERT OR IGNORE INTO marks (shot) VALUES (?)", (key,))
-        if rating is not None:
-            db.execute("UPDATE marks SET rating = ? WHERE shot = ?", (int(rating), key))
-        if flag is not None:
-            db.execute("UPDATE marks SET flag = ? WHERE shot = ?", (flag, key))
+    db, keys = open_db(), list(keys)
+    db.executemany("INSERT OR IGNORE INTO marks (shot) VALUES (?)", [(k,) for k in keys])
+    if rating is not None:
+        db.executemany("UPDATE marks SET rating = ? WHERE shot = ?", [(int(rating), k) for k in keys])
+    if flag is not None:
+        db.executemany("UPDATE marks SET flag = ? WHERE shot = ?", [(flag, k) for k in keys])
     db.execute("DELETE FROM marks WHERE rating = 0 AND flag = ''")
     db.commit()
 

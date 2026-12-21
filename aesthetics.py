@@ -14,6 +14,8 @@ scene) has no single subject and isn't judged on where it sits.
 Everything is measured on a copy about 1000 px across and takes a few tens of milliseconds. Nothing leaves the
 computer.
 """
+import zipfile
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -662,13 +664,13 @@ _words = None
 
 
 def style_words():
-    """{name: vectors} and "revision" from style_words.npz, or {} if the file is missing."""
+    """{name: vectors} and "revision" from style_words.npz, or {} if the file is missing or damaged."""
     global _words
     if _words is None:
         try:
             with np.load(STYLE_WORDS) as z:
                 _words = {k: str(z[k]) if k == "revision" else z[k].astype(np.float32) for k in z.files}
-        except OSError:
+        except (OSError, EOFError, KeyError, ValueError, zipfile.BadZipFile, zlib.error):
             _words = {}
     return _words
 

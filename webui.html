@@ -730,6 +730,10 @@ body.selecting #bar .count { color: #fff; background: #3a2422; border-color: #6b
 <div id="toast"></div>
 
 <script>
+// a preview that won't load (the page's security policy refuses onerror="..." attributes)
+document.addEventListener("error", e => {
+  if (e.target.matches?.("img[data-fallback]")) e.target.outerHTML = `<div class=noimg data-i=${e.target.dataset.i}>no preview</div>`;
+}, true);
 const $ = s => document.querySelector(s);
 const enc = encodeURIComponent;
 let sizes = new Map(), lastTick = -1, personName = "", cfg = {}, view = "search", items = [], selected = new Set(), lbIndex = -1, shownGroups = 0, groups = [];
@@ -807,7 +811,7 @@ function card(it, i) {
   const pick = it.pick ? '<span class="badge pick" title="Suggested best shot of this burst">★ best shot</span>' : "";
   const img = it.error && !it.w
     ? `<div class="noimg" data-i="${i}">no preview</div>`
-    : `<img loading="lazy" src="${it.video ? vthumb(it, "s") : `/thumb?size=s&path=${enc(it.path)}`}" data-i="${i}" alt="" onerror="this.outerHTML='<div class=noimg data-i=${i}>no preview</div>'">`;
+    : `<img loading="lazy" src="${it.video ? vthumb(it, "s") : `/thumb?size=s&path=${enc(it.path)}`}" data-i="${i}" alt="" data-fallback>`;
   const shown = it.video ? `<div class="vid">${img}<span class="play">▶ ${esc(secs(it) || "video")}</span></div>` : img;
   return `<div class="card${sel ? " sel" : ""}${it.best ? " best" : ""}" data-path="${esc(it.path)}">
     ${shown}<label class="tick"><input type="checkbox" data-i="${i}"${sel ? " checked" : ""}></label>${badge}${pick}

@@ -5,10 +5,12 @@ installed app and its ports are never touched.
   <venv python> tests/app_check.py
 """
 import asyncio
+import base64
 import hashlib
 import http.server
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -509,6 +511,21 @@ def check_app(shoot):
     with swap(mi, open_db=newer_library):
         r = api("/api/config")
         assert r["code"] == 409 and "newer version" in r["error"], r
+        try:  # errors carry the same headers as answers
+            urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/config")
+        except urllib.error.HTTPError as e:
+            assert e.code == 409 and e.headers["X-Content-Type-Options"] == "nosniff", e.headers
+
+    # only the page's own script may run, so nothing in the page can rely on an onclick="..." attribute
+    with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/") as r:
+        html, csp = r.read().decode("utf-8"), r.headers["Content-Security-Policy"]
+    script = html.split("<script>")[1].split("</script>")[0]
+    assert html.count("<script") == 1 and "script-src 'sha256-" + base64.b64encode(hashlib.sha256(script.encode()).digest()).decode() + "';" in csp, csp
+    assert not re.search(r"<[a-z][^<>]* on[a-z]+=", html), "an inline handler: the policy refuses it"
+
+    # duplicates found while an action was changing the library aren't kept
+    with swap(mi, exact_duplicates=lambda folder: (webui._dupes.clear(), [["old"]])[1]):
+        assert webui._groups("exact", "x") == [["old"]] and ("exact", "x") not in webui._dupes
 
     # photos in the data folder are never culled, even when a location is around it
     (DATA / "Shoot").mkdir()

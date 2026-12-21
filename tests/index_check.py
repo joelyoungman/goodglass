@@ -609,9 +609,34 @@ def bare_checkout():
     assert json.loads(out.stdout.splitlines()[-1]) == [str(app), [], "None", True], out.stdout
 
 
+def marks_people_and_filters():
+    """Marks and people come out right for just the shoot asked about, and % or _ in a lens name isn't a wildcard."""
+    folder = fresh("marks")
+    db = mi.open_db()
+    vec = lambda i: np.eye(128, dtype=np.float16)[i].tobytes()
+    for i, (name, lens) in enumerate([("a.jpg", "EF 55_250"), ("b.jpg", "EF 55X250"), ("c.jpg", None)]):
+        db.execute("INSERT INTO photos (path, lens, camera) VALUES (?, ?, ?)", (str(folder / name), lens, "100%" if i == 2 else "X"))
+    for name, i, person, cluster in (("a.jpg", 0, "Ann", 1), ("b.jpg", 0, None, None), ("c.jpg", 1, None, 1), ("c.jpg", 2, "Bob", 2)):
+        db.execute("INSERT INTO faces (path, x, y, w, h, score, embedding, person, cluster) VALUES (?, 0, 0, 9, 9, 1, ?, ?, ?)",
+                   (str(folder / name), vec(i), person, cluster))
+    db.commit()
+    find = lambda **kw: names(r["path"] for r in mi.filter_photos(10, None, **kw))
+    assert find(lens="55_250") == ["a.jpg"] and find(camera="0%") == ["c.jpg"] and find(lens="ef 55") == ["a.jpg", "b.jpg"]
+    assert [(p["name"], p["photos"], p["named"]) for p in mi.people()] == [("Ann", 3, 1), ("Bob", 1, 1)]
+    assert {Path(p).name: how for p, how in mi.person_paths("ann").items()} == {"a.jpg": "named", "b.jpg": "likely", "c.jpg": "likely"}
+    keys = [f"shot{i}" for i in range(1200)]
+    mi.mark_shots(keys, rating=3)
+    mi.mark_shots(keys[:600], flag="pick")  # the stars stay
+    mi.mark_shots(["elsewhere"], flag="reject")
+    got = mi._marks(mi.open_db(), keys + ["none"])
+    assert len(got) == 1200 and got["shot0"] == (3, "pick") and got["shot1199"] == (3, "")
+    mi.mark_shots(keys, rating=0)
+    assert len(rows("marks", "shot")) == 601 and mi._marks(mi.open_db(), []) == {}
+
+
 CASES = [first_run_bad_photo, first_run_videos_only, cant_open_just_now, mac_leftovers, face_models_any_path, unreadable_subfolder,
          photos_in_data_folder, own_previews, refused_top_folder, similar_stays_home, download_words, small_model_files,
-         never_delete_the_library, schema_version, backup_only_when_changed, bare_checkout]
+         never_delete_the_library, schema_version, backup_only_when_changed, bare_checkout, marks_people_and_filters]
 
 if __name__ == "__main__":
     failed, results = [], []
