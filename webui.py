@@ -31,7 +31,7 @@ from starlette.routing import Route
 import desktop
 import mediaindex as mi
 
-VERSION = "2.0.2"
+VERSION = "2.0.3"
 PORT = int(os.environ.get("MEDIA_INDEX_PORT", 8000))  # another port only for trying out a second copy
 REVIEW = "_review"  # each location has its own: <location>\_review\<same subfolder>
 EXPORT_DIR = Path.home() / "Downloads" / "GoodGlass export"
