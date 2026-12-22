@@ -348,9 +348,11 @@ def _index_steps():
     except OSError:
         return {"phase": "Starting", "done": 0, "total": 0}
     phase, done, total = "Starting", 0, 0
-    download = loading = None
+    download = loading = where = None
     for line in text.split("\n"):
-        if line.startswith("Downloading the image model"):
+        if line.startswith("Using the "):  # where the image model runs: the graphics card or the processor, and why
+            where = line.strip()
+        elif line.startswith("Downloading the image model"):
             download = (0, 0, 0)
         elif line.startswith("Loading the image model"):
             download, loading = None, True
@@ -370,6 +372,8 @@ def _index_steps():
         got, size, rate = download
         return {"phase": "Downloading the image model", "done": got, "total": size, "text": _download_words(got, size, rate, quiet)}
     out = {"phase": phase, "done": done, "total": total}
+    if where:
+        out["where"] = where
     if loading:
         out["text"] = "Getting the image model ready: this can take a minute or two" + (
             f" ({_ago(quiet)} so far)" if quiet > 60 else "")
@@ -1870,6 +1874,11 @@ async def app_settings_view(request):
                 save_settings(library=bool(body["library"]))
             if "tips" in body:
                 save_settings(tips=bool(body["tips"]))
+            if "gpu" in body:
+                if body["gpu"] not in ("auto", "cpu", "gpu"):
+                    raise ValueError("Graphics card must be auto, cpu or gpu")
+                save_settings(gpu=body["gpu"])
+                mi._model = None  # the next search picks the card or the processor again
             if "mcp" in body:
                 await run_sync(start_mcp if body["mcp"] else stop_mcp)
                 save_settings(mcp=bool(body["mcp"]))
@@ -1877,7 +1886,7 @@ async def app_settings_view(request):
             return JSONResponse({"error": str(e)}, 409)
     s = await run_sync(app_settings)
     there = await run_sync(_mcp_there)
-    return JSONResponse({**s, "mcp_running": there == "ours", "mcp_config": mcp_config(),
+    return JSONResponse({**s, "gpu": desktop.gpu_mode(), "gpu_note": desktop.gpu_note(), "mcp_running": there == "ours", "mcp_config": mcp_config(),
                          "mcp_problem": MCP_TAKEN if s["mcp"] and there == "other" else None, "version": VERSION,
                          "index_file": str(mi.DB_PATH), "data_folder": str(mi.DATA), "export_dir": str(EXPORT_DIR),
                          "api": f"http://localhost:{PORT}/api/", "tip_url": tip_url(), "backup": await run_sync(mi.backup_info)})

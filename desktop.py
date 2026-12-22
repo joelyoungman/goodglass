@@ -512,14 +512,63 @@ def _cuda_works():
         return False
 
 
-def torch_device():
-    """(device, dtype) for the image model: an NVIDIA GPU that works, else Apple Silicon's GPU, else the CPU."""
+# Auto leaves the card alone if more than this share of its memory is in use, or less than this much is free: someone
+# is gaming, rendering or running a local AI, and GoodGlass can wait on the processor.
+GPU_MAX_USED = 0.25
+GPU_MIN_FREE = 3 * 1024 ** 3
+_gpu_note = [None]  # why the last model load chose what it did, for Settings
+
+
+def gpu_mode():
+    """'auto', 'cpu' or 'gpu': MEDIA_INDEX_GPU, else the "gpu" setting in webui-settings.json, else auto."""
+    mode = os.environ.get("MEDIA_INDEX_GPU", "")
+    if not mode:
+        try:
+            mode = json.loads((DATA_DIR / "webui-settings.json").read_text("utf-8")).get("gpu", "")
+        except (OSError, ValueError, AttributeError):
+            mode = ""
+    mode = str(mode).lower()
+    return mode if mode in ("cpu", "gpu") else "auto"
+
+
+def gpu_note():
+    return _gpu_note[0]
+
+
+def _cuda_busy():
+    """A sentence if the NVIDIA card is in use by something else (so GoodGlass should step aside), else None."""
     import torch
 
+    try:
+        free, total = torch.cuda.mem_get_info()
+    except Exception:  # can't tell: don't guess busy, the card already passed its test
+        return None
+    used = total - free
+    if used > total * GPU_MAX_USED or free < GPU_MIN_FREE:
+        return f"the graphics card is busy ({used / 1024 ** 3:.1f} of {total / 1024 ** 3:.1f} GB in use)"
+    return None
+
+
+def torch_device():
+    """(device, dtype) for the image model: an NVIDIA GPU that works and isn't busy, else Apple Silicon's GPU, else the
+    CPU. The "gpu" setting overrides: cpu never uses the card, gpu uses it even when busy."""
+    import torch
+
+    mode = gpu_mode()
+    if mode == "cpu":
+        _gpu_note[0] = "Using the processor: Graphics card is set to CPU."
+        return "cpu", torch.float32
     if _cuda_works():
-        return "cuda", torch.float16
+        busy = _cuda_busy() if mode == "auto" else None
+        if not busy:
+            _gpu_note[0] = "Using the graphics card."
+            return "cuda", torch.float16
+        _gpu_note[0] = f"Using the processor because {busy}. Searching and indexing are slower; set Graphics card to GPU to override."
+        return "cpu", torch.float32
     if IS_MAC and getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        _gpu_note[0] = "Using the Apple Silicon graphics."
         return "mps", torch.float16
+    _gpu_note[0] = "Using the processor: no usable graphics card."
     return "cpu", torch.float32
 
 

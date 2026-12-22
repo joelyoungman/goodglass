@@ -357,7 +357,31 @@ def check_computer():
         desktop._cuda_works.cache_clear()
         assert desktop.torch_device()[0] == "cpu", "a card this PyTorch can't use should leave it to the processor"
     desktop._cuda_works.cache_clear()
-    assert torch.cuda.is_available() == (desktop.torch_device()[0] == "cuda")  # and a working one is used
+
+    gb = 1024 ** 3
+    mem = {"free": 11 * gb}
+
+    def pick(mode):
+        os.environ["MEDIA_INDEX_GPU"] = mode
+        try:
+            with swap(desktop, _cuda_works=lambda: True, IS_MAC=False), \
+                    swap(torch.cuda, mem_get_info=lambda: (mem["free"], 12 * gb)):
+                return desktop.torch_device()[0]
+        finally:
+            os.environ.pop("MEDIA_INDEX_GPU", None)
+
+    assert pick("auto") == "cuda", "an idle card should be used"
+    mem["free"] = 6 * gb  # half full: someone else's work
+    assert pick("auto") == "cpu" and "busy" in desktop.gpu_note(), "a half-full card should be left alone"
+    assert pick("gpu") == "cuda", "the override should use a busy card"
+    mem["free"] = 11 * gb
+    assert pick("cpu") == "cpu", "CPU only should never use the card"
+    mem["free"] = 2 * gb
+    assert pick("auto") == "cpu", "a card with under 3 GB free should be left alone"
+    os.environ["MEDIA_INDEX_GPU"] = "nonsense"
+    assert desktop.gpu_mode() == "auto"
+    os.environ.pop("MEDIA_INDEX_GPU")
+    print("graphics card choice: good")
 
     if desktop.IS_WIN:
         for name in (r"C:\Photos\José", r"C:\Photos\Māori 写真 Łódź"):

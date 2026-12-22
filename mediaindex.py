@@ -860,6 +860,7 @@ def model():
 
         _check_model_revision()
         device, dtype = desktop.torch_device()
+        print(desktop.gpu_note(), file=sys.stderr, flush=True)  # the index log carries it to the page's progress line
 
         def load(cls, **kw):
             try:  # the copy on this PC first: no network needed, and nothing can update under us

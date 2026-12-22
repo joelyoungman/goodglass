@@ -1501,6 +1501,7 @@ async function cullLoad(folder, first) {
     n.append(bar, el("span", "new", (p.phase || "Starting") + (p.total ? " " + p.done + " / " + p.total : "…") +
       (d.shots.length ? "" : ": the photos appear here as they're read")));
     if (p.text) n.lastChild.textContent = p.text + ".";
+    if (p.where) n.lastChild.textContent += " " + p.where;  // the graphics card or the processor, and why
     clearTimeout(kscoreTimer);
     kscoreTimer = setTimeout(() => { if (kfolder === folder && view === "cull") cullLoad(folder, false); }, 2500);
   } else if (d.scoring) {
@@ -2857,6 +2858,8 @@ async function renderSettings() {
         <span id="mcpWhere"></span> <button class="btn" id="mcpCopy">Copy</button><pre id="mcpText"></pre></div></div>
     <div class="opt"><label><input type="checkbox" id="setTips"${st.tips !== false ? " checked" : ""}> Tips</label>
       <p>Help to become a better photographer, from your own photos: <b>What made it work</b> (Ctrl Alt O) draws the composition a photo hits, the camera settings label says in plain words what each setting did, and Compare shows why the suggested photo was picked. Worked out on this computer; nothing is uploaded.</p></div>
+    <div class="opt"><label>Graphics card <select id="setGpu">${[["auto", "Auto"], ["cpu", "CPU only"], ["gpu", "Always GPU"]].map(([v, t]) => `<option value="${v}"${st.gpu === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+      <p>Auto uses your NVIDIA card for searching and indexing, but steps aside to the processor if something else is using it (a game, a render, a local AI): a quarter or more of its memory in use, or under 3 GB free. The processor is slower. CPU only never touches the card; Always GPU uses it even when busy, which can crash the other program. Applies the next time the image model loads.${st.gpu_note ? ` <b>${esc(st.gpu_note)}</b>` : ""}</p></div>
     <div class="opt"><label>Your index</label>
       <p>Everything GoodGlass knows about your photos is in one SQLite file that any tool or AI can read: <code>${esc(st.index_file)}</code> (<a href="/docs/INDEX-FORMAT.md" target="_blank">what's in it</a>). Scripts can also ask the running app over its local API, <code>${esc(st.api)}</code> (<a href="/docs/API.md" target="_blank">how</a>). Both stay on this computer.</p>
       ${st.backup ? `<p>A copy, with a README saying what it is, goes into <code>${esc(st.backup.folder)}</code> after each index run, so it's backed up with your photos and any AI pointed at your photo folder can find it. ${st.backup.at ? `Last copied ${esc(new Date(st.backup.at * 1000).toLocaleString())}.` : "Not copied yet."} <button class="btn" id="backupNow">Copy now</button></p>` : ""}</div>
@@ -2889,6 +2892,10 @@ async function renderSettings() {
   };
   $("#setTips").onchange = async e => {
     try { await jpost("/api/settings", {tips: e.target.checked}); } catch (er) { toast(er.message, 8000); }
+    renderSettings();
+  };
+  $("#setGpu").onchange = async e => {
+    try { await jpost("/api/settings", {gpu: e.target.value}); } catch (er) { toast(er.message, 8000); }
     renderSettings();
   };
   $("#setLibrary").onchange = async e => {
