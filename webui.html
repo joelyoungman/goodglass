@@ -29,6 +29,8 @@ header { position: sticky; top: 0; z-index: 7; background: var(--panel); border-
 .bar1 .btn { white-space: nowrap; flex-shrink: 0; }
 .bar2:not(:has(> :not([hidden]))) { display: none; }
 #menuWrap { position: relative; }
+#tip { position: fixed; z-index: 100; max-width: 320px; padding: 7px 10px; border-radius: 8px; background: var(--raise-hi); border: 1px solid var(--current-hi); color: var(--text); font-size: 12.5px; line-height: 1.4; white-space: pre-line; pointer-events: none; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+#tip[hidden] { display: none; }
 @property --v { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
 #actWrap { position: relative; flex: none; }
 #actWrap[hidden] { display: none; }
@@ -58,13 +60,13 @@ header { position: sticky; top: 0; z-index: 7; background: var(--panel); border-
 #menu button { text-align: left; background: none; border: 0; color: var(--text); padding: 9px 12px; border-radius: 6px; font: inherit; cursor: pointer; }
 #menu button:hover { background: var(--raise); }
 #menu button small { display: block; color: var(--muted); font-size: 12px; }
-.seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--well); border: 1px solid var(--line); border-radius: 10px; flex: none; }
-.seg[hidden] { display: none; }
-.seg button { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 500; padding: 7px 14px; border-radius: 7px; cursor: pointer; }
-.seg button:hover { color: var(--text); }
-.seg button[aria-selected=true] { background: var(--raise-hi); color: var(--text); box-shadow: inset 0 0 0 1px var(--current-hi); }
+.subtabs { display: inline-flex; gap: 2px; padding: 3px; background: var(--well); border: 1px solid var(--line); border-radius: 10px; flex: none; }
+.subtabs[hidden] { display: none; }
+.subtabs button { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 500; padding: 7px 14px; border-radius: 7px; cursor: pointer; }
+.subtabs button:hover { color: var(--text); }
+.subtabs button[aria-selected=true] { background: var(--raise-hi); color: var(--text); box-shadow: inset 0 0 0 1px var(--current-hi); }
 /* Nothing selected: the action bar keeps only the count and Select all, so it doesn't shout. */
-body:not(.selecting) #bar > :not(.count):not(.save):not(#selAll) { display: none; }
+body:not(.selecting) #bar > :not(.count):not(.save):not(#selAll):not(#btnRename) { display: none; }
 body:not(.selecting) #bar { padding-top: 7px; padding-bottom: 7px; }
 #menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; width: auto; }
 nav { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -184,12 +186,14 @@ body.culling { overflow: hidden; }
 #kStart .recent small { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #kWork { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 300px; }
 #kStage { position: relative; display: grid; grid-template-rows: auto 1fr auto auto; min-width: 0; min-height: 0; }
-#kTop { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
-#kTop .folder { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
+#kTop { display: flex; flex-wrap: nowrap; gap: 6px 12px; align-items: center; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+#kTop .folder { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24vw; direction: rtl; text-align: left; }  /* long paths keep their end */
 #kTop b { color: var(--text); }
 #kTop .selcount { color: var(--warn); font-weight: 600; }
 #kTop .new { color: var(--warn); }
 #kTop .spacer { flex: 1; }
+#kTop .folder { flex: 0 1 auto; min-width: 60px; }
+#kCounts { min-width: 0; overflow: hidden; white-space: nowrap; flex: 0 1 auto; }
 /* One tip per shoot (Tips in Settings) */
 #kTip { display: flex; gap: 6px; align-items: center; padding: 5px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px; }
 #kTip[hidden] { display: none; }
@@ -230,6 +234,7 @@ body.kfull #kHead { display: none; }
 body.nolib #tabs button:not([data-view=cull]), body.nolib #menu [data-view=review], body.nolib #menu [data-view=locations], body.nolib #menu [data-view=ignored], body.nolib .bar2, body.nolib #q, body.nolib #media, body.nolib #kind,
 body.nolib #folder, body.nolib #pickFolder, body.nolib #clearFolder, body.nolib #locSwitches, body.nolib #idx,
 body.nolib #btnIndex, body.nolib #warn { display: none !important; }
+body.culling .bar2, body.noscope .bar2 { display: none; }  /* Cull has its own Choose shoot */
 body.loading header nav, body.loading .bar1 > :not(.brand), body.loading .bar2, body.loading main, body.loading #bar, body.loading #warn { visibility: hidden; }
 #btnUpdate { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 #btnUpdate[hidden] { display: none; }
@@ -369,6 +374,14 @@ body.kfull #kStage { grid-template-rows: 1fr; }
 .works .ring { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2.5px solid #EBCB7E; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
 .works .list { position: absolute; top: 10px; right: 10px; max-width: min(300px, 60%); background: rgba(0,0,0,.66); color: #fff; border-radius: 6px; padding: 7px 10px; font-size: 12.5px; line-height: 1.45; }
 .works .list b { display: block; font-size: 12px; color: #EBCB7E; margin-bottom: 2px; }
+.works .list b.tries { color: var(--shell); margin-top: 8px; }
+.works .sbox { position: absolute; border: 1.5px dashed #EBCB7E; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0,0,0,.45); }
+.works .sbox.try { border-color: var(--shell); }
+.works .edge { position: absolute; background: radial-gradient(closest-side, rgba(235,217,201,.55), transparent); }
+.works .edge.top { top: 0; left: 20%; width: 60%; height: 14%; }
+.works .edge.bottom { bottom: 0; left: 20%; width: 60%; height: 14%; }
+.works .edge.left { left: 0; top: 20%; width: 14%; height: 60%; }
+.works .edge.right { right: 0; top: 20%; width: 14%; height: 60%; }
 .works .list .none { color: rgba(255,255,255,.75); }
 .shot .why { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; margin-top: 3px; max-width: 360px; font-size: 11px; color: rgba(255,255,255,.8); text-align: right; }
 .shot .why div { white-space: normal; }
@@ -447,8 +460,8 @@ body.selecting #bar .count { color: #fff; background: #3A2422; border-color: #6E
 #cull button.primary:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); }
 #cull button.on:hover:not(:disabled) { background: #144248; }
 #cull button.danger:hover:not(:disabled) { background: #3A2220; border-color: #8E4036; }
-#kTop button { white-space: nowrap; }
-#kCounts { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+#kTop button { white-space: nowrap; flex-shrink: 0; }
+#kCounts { display: inline-flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
 #kCounts .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); }
 #kCounts .pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
 #kCounts .pill.pick i { background: var(--pick); }
@@ -471,6 +484,7 @@ body.selecting #bar .count { color: #fff; background: #3A2422; border-color: #6E
 #cull #kRate .starsbar button:hover ~ button { color: #3B5259; }
 #kRate .hint { color: var(--muted); font-size: 12px; margin-left: 4px; }
 #kRate .spacer { flex: 1; }
+@media (max-width: 1750px) { #kRate kbd { display: none; } }  /* narrower: the shortcuts are in each button's tooltip */
 #kRate .pos { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 #cull #kRate .nav { padding: 4px 10px; }
 #cull .thumb { transition: border-color .12s; }
@@ -506,6 +520,8 @@ body.selecting #bar .count { color: #fff; background: #3A2422; border-color: #6E
 .imp-bar { height: 8px; border-radius: 99px; background: var(--well); border: 1px solid var(--line); overflow: hidden; margin: 14px 0 8px; }
 .imp-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--kelp), var(--accent)); transition: width .5s; }
 .imp-line { color: var(--muted); font-variant-numeric: tabular-nums; }
+header, #bar { background: rgba(17, 28, 32, .82); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); }
+header { box-shadow: inset 0 -1px 0 rgba(207, 233, 229, .04); }
 #kModal { backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 #kModal .card { box-shadow: 0 24px 70px rgba(0,0,0,.5); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } #out .card:hover { transform: none; } }
@@ -586,7 +602,7 @@ body.selecting #bar .count { color: #fff; background: #3A2422; border-color: #6E
   </div>
   </div>
   <div class="bar2">
-  <div id="tidyNav" class="seg" role="tablist" hidden>
+  <div id="tidyNav" class="subtabs" role="tablist" hidden>
     <button data-view="dupes" role="tab" title="Copies of the same photo or video">Duplicates</button>
     <button data-view="blurry" role="tab" title="Photos that came out soft or shaken">Blurry</button>
     <button data-view="unreadable" role="tab" title="Files that won't open">Unreadable</button>
@@ -774,6 +790,7 @@ body.selecting #bar .count { color: #fff; background: #3A2422; border-color: #6E
   <button class="btn danger" data-act="recycle">Send to Recycle Bin</button>
   <button class="btn" data-act="review" id="btnReview">Move to _review</button>
   <button class="btn" data-act="restore" id="btnRestore" hidden>Restore to original folder</button>
+  <button class="btn" id="btnEdit" title="Open the ticked photos in your photo editor (a RAW, when there is one beside the JPEG)">Open in Photoshop</button>
   <button class="btn" data-act="export">Copy to</button>
   <input type="text" id="dest" autocomplete="off">
   <button class="btn" id="copyPaths">Copy paths</button>
@@ -1196,6 +1213,7 @@ async function load(opts = {}) {
   for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.view === view || (view === "similar" && b.dataset.view === "search") || (view === "person" && b.dataset.view === "people") || (tidy && b.dataset.view === "tidy"));
   for (const b of document.querySelectorAll("#tidyNav button")) b.setAttribute("aria-selected", b.dataset.view === view);
   $("#tidyNav").hidden = !tidy;
+  document.body.classList.toggle("noscope", ["settings", "locations", "ignored"].includes(view));
   $("#btnMenu").classList.toggle("on", ["settings", "review", "ignored", "locations"].includes(view));
   $("#q").hidden = !(view === "search" || view === "similar");
   $("#media").hidden = !(view === "search" || view === "similar");
@@ -1206,7 +1224,7 @@ async function load(opts = {}) {
   $("#btnReview").hidden = view === "review";
   $("#btnRestore").hidden = view !== "review";
   $("#btnNotPerson").hidden = $("#btnRename").hidden = view !== "person";
-  $("#bar").hidden = view === "cull" || view === "ignored" || view === "locations" || view === "settings";  // culling marks shots; it never recycles or moves anything
+  $("#bar").hidden = ["cull", "ignored", "locations", "settings", "people"].includes(view);  // culling marks shots; it never recycles or moves anything
   $("#cull").hidden = view !== "cull";
   document.body.classList.toggle("culling", view === "cull");
   $("#btnNotPerson").textContent = `Not ${personName}`;
@@ -1986,6 +2004,7 @@ async function kloadEditors(body) {
   keditorName = name; kEditorLabel();
   K("kSelectsPs").textContent = "Picks in " + name;
   const lb = $("#lbEdit"); if (lb) lb.textContent = "Open in " + name;
+  $("#btnEdit").textContent = "Open in " + name;
 }
 let keditorName = "default app";
 function kEditorLabel() {  // a video opens in the computer's own player, a photo in the editor
@@ -2606,11 +2625,26 @@ function drawWorks(layer, img, path) {
     if (k.has("triangle")) c.triangle.forEach(([x, y], i) => { const [x2, y2] = c.triangle[(i + 1) % 3]; svg += ln(100 * x, 100 * y, 100 * x2, 100 * y2, "hit"); });
     layer.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none">${svg}</svg>`;
     const ring = at => { const d = el("div", "ring"); Object.assign(d.style, {left: 100 * at[0] + "%", top: 100 * at[1] + "%"}); layer.append(d); };
-    if (c.subject && (k.has("thirds") || k.has("centre") || (k.has("lines") && !c.lines_to))) ring(c.subject);
+    const tries = c.tries || [], t = new Set(tries.map(x => x.k));
+    if (c.subject && (k.has("thirds") || k.has("thirds_line") || k.has("centre") || (k.has("lines") && !c.lines_to))) ring(c.subject);
     if (k.has("lines") && c.lines_to) ring(c.lines_to);
+    const b = c.subject_box;  // the subject's outline, when how it sits in the frame is the point
+    if (b && (k.has("fills") || k.has("apart") || k.has("space") || t.has("blends"))) {
+      const d = el("div", "sbox" + (t.has("blends") ? " try" : ""));
+      Object.assign(d.style, {left: 100 * b[0] + "%", top: 100 * b[1] + "%", width: 100 * b[2] + "%", height: 100 * b[3] + "%"});
+      layer.append(d);
+    }
+    for (const x of tries) if (x.k === "bright_edge") {
+      const side = (x.text.match(/at the (top|bottom|left|right) edge/) || [])[1];
+      if (side) layer.append(el("div", "edge " + side));
+    }
     const list = el("div", "list"); list.append(el("b", "", "What made it work"));
     for (const h of c.hits) list.append(el("div", "", h.text));
     if (!c.hits.length) list.append(el("div", "none", "No composition guide stands out here, and plenty of good photos follow none."));
+    if (tries.length) {
+      list.append(el("b", "tries", "Worth trying"));
+      for (const x of tries) list.append(el("div", "", x.text));
+    }
     layer.append(list);
     layer.hidden = false; placeWorks(layer);
   });
@@ -2761,18 +2795,21 @@ const when = t => new Date(t * 1000).toLocaleDateString(undefined, {day: "numeri
 async function cardsCheck() {
   if (document.hidden) return;
   let r;
-  try { r = await api("/api/cards"); } catch { return; }
+  try { r = await api("/api/cards?quick=1"); } catch { return; }  // just which cards are in: cheap
   const imp = r.import || {};
-  $("#btnCard").hidden = !r.cards.length && !imp.running;
+  $("#btnCard").hidden = !r.cards.length && !imp.running && !impResult;
   if (imp.running) { $("#btnCard").textContent = `Importing ${Math.floor(100 * imp.bytes_done / Math.max(1, imp.bytes_total))}%`; impFollow(); }
   else $("#btnCard").textContent = "Import";
   if (imp.running || !r.ask || !K("kModal").classList.contains("hidden")) return;
-  const fresh = r.cards.find(c => !cardsShown.has(cardKey(c)) && c.folders.some(isNew));
+  const fresh = r.cards.find(c => !cardsShown.has(cardKey(c)));
   if (!fresh) return;
   cardsShown.add(cardKey(fresh)); sessionStorage.setItem("gg-cards", JSON.stringify([...cardsShown]));
-  impOffer(r, fresh);
+  try { r = await api("/api/cards"); } catch { return; }  // a card just went in: read its folders once
+  const card = r.cards.find(c => cardKey(c) === cardKey(fresh));
+  if (card && card.folders.some(isNew) && K("kModal").classList.contains("hidden")) impOffer(r, card);
 }
 async function impStart() {  // the menu's Import from card, or the header's Import button
+  if (impResult) return impDone(impResult);
   let r;
   try { r = await api("/api/cards"); } catch (e) { return toast(e.message); }
   if (r.import?.running) return impProgress();
@@ -2865,8 +2902,15 @@ async function impFollow() {  // one poll loop, while a copy runs
   } catch (e) { toast(e.message); }
   finally { impWatch = 0; }
 }
+let impResult = null;
 function impDone(s) {
   if (!s.folders) return;
+  const card = K("kModalCard");
+  if (!K("kModal").classList.contains("hidden") && !card.dataset.imp) {  // another dialog is open: don't replace it
+    impResult = s;
+    return toast(s.error || s.stopped ? "The copy from the card stopped: press Import to see why." : "Copied from the card: press Import to cull it.", 8000);
+  }
+  impResult = null;
   const newest = s.folders[0];
   kmodal(c => {
     delete c.dataset.imp;
@@ -2925,6 +2969,45 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#actPo
 setInterval(actTick, 2000);
 document.addEventListener("visibilitychange", actTick);
 actTick();
+
+// ---------- tooltips: the page's own, quicker and easier to read than the browser's, and shown on keyboard focus too ----------
+const tip = document.createElement("div");
+tip.id = "tip"; tip.setAttribute("role", "tooltip"); tip.hidden = true; document.body.append(tip);
+let tipFor = null, tipTimer = 0;
+function tipShow(el) {
+  if (el !== tipFor || !el.isConnected) return;
+  tip.textContent = el.dataset.tip; tip.hidden = false;
+  const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+  const x = Math.min(Math.max(8, r.left + r.width / 2 - t.width / 2), innerWidth - t.width - 8);
+  let y = r.bottom + 8;
+  if (y + t.height > innerHeight - 8) y = Math.max(8, r.top - t.height - 8);
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+function tipHide() {
+  clearTimeout(tipTimer); tip.hidden = true;
+  if (!tipFor) return;
+  if (!tipFor.hasAttribute("title")) tipFor.title = tipFor.dataset.tip;  // unless the page gave it a new one meanwhile
+  tipFor.removeAttribute("aria-describedby"); tipFor = null;
+}
+function tipEnter(e, now) {
+  const el = e.target.closest?.("[title]");
+  if (!el || el === tipFor || el.closest("#tip")) return;
+  tipHide();
+  const text = el.title.trim();
+  if (!text) return;
+  // an icon-only button (⚙, ?, ←) keeps its name for screen readers
+  if (!el.getAttribute("aria-label") && !/[a-z]{2}/i.test(el.textContent)) el.setAttribute("aria-label", text);
+  el.dataset.tip = text; el.removeAttribute("title"); el.setAttribute("aria-describedby", "tip");
+  tipFor = el;
+  tipTimer = setTimeout(() => tipShow(el), now ? 0 : 450);
+}
+document.addEventListener("mouseover", e => tipEnter(e, false));
+document.addEventListener("focusin", e => { if (e.target.matches?.(":focus-visible")) tipEnter(e, true); });
+document.addEventListener("mouseout", e => { if (tipFor && !tipFor.contains(e.relatedTarget)) tipHide(); });
+document.addEventListener("focusout", e => { if (e.target === tipFor) tipHide(); });
+document.addEventListener("mousedown", tipHide, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") tipHide(); }, true);
+addEventListener("scroll", tipHide, true);
 
 // the ⚙ menu: Import, Folders, Settings, _review, Ignored, version, Quit
 const menuOpen = open => { $("#menu").hidden = !open; $("#btnMenu").setAttribute("aria-expanded", open); };
@@ -3050,6 +3133,13 @@ $("#lbSimilar").onclick = () => {
 $("#lbReveal").onclick = () => post({action: "reveal", paths: [items[lbIndex].path]});
 $("#lbPlay").onclick = () => { $("#lbVideo").pause(); post({action: "play", paths: [items[lbIndex].path]}); };
 $("#lbEdit").onclick = () => post({action: "edit", paths: [items[lbIndex].path]});
+$("#btnEdit").onclick = async () => {
+  const vids = new Set(items.filter(it => it.video).map(it => it.path));
+  const paths = [...selected].filter(p => !vids.has(p));
+  if (!paths.length) return toast("Tick some photos first (videos open in their own player).");
+  if (paths.length > 30 && !confirm(`Open ${paths.length} photos in ${keditorName}?`)) return;
+  try { await post({action: "edit", paths}); } catch (e) { toast(e.message, 8000); }
+};
 $("#lbIgnore").onclick = () => { const f = items[lbIndex].folder; closeLb(); ignoreFolder(f); };
 $("#lbFolder").onclick = () => {
   const it = items[lbIndex];
@@ -3110,6 +3200,9 @@ async function renderSettings() {
         <span id="mcpWhere"></span> <button class="btn" id="mcpCopy">Copy</button><pre id="mcpText"></pre></div></div>
     <div class="opt"><label><input type="checkbox" id="setTips"${st.tips !== false ? " checked" : ""}> Tips</label>
       <p>Help to become a better photographer, from your own photos: <b>What made it work</b> (Ctrl Alt O) draws the composition a photo hits, the camera settings label says in plain words what each setting did, and Compare shows why the suggested photo was picked. Worked out on this computer; nothing is uploaded.</p></div>
+    <div class="opt"><label><input type="checkbox" id="setCardAsk" disabled> Import from camera cards</label>
+      <p>When a camera's card goes in, GoodGlass offers to copy its new folders (with the camera's names, or renamed by date), then opens the newest in Cull. It only copies: nothing on the card is changed. Also in the ⚙ menu.</p>
+      <p>Copies go to <code id="cardDest">…</code> <button class="btn" id="cardDestBtn">Change…</button></p></div>
     <div class="opt"><label>Graphics card <select id="setGpu">${[["auto", "Auto"], ["cpu", "CPU only"], ["gpu", "Always GPU"]].map(([v, t]) => `<option value="${v}"${st.gpu === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
       <p>Auto uses your NVIDIA card for searching and indexing, but steps aside to the processor if something else is using it (a game, a render, a local AI): a quarter or more of its memory in use, or under 3 GB free. The processor is slower. CPU only never touches the card; Always GPU uses it even when busy, which can crash the other program. Applies the next time the image model loads.${st.gpu_note ? ` <b>${esc(st.gpu_note)}</b>` : ""}</p></div>
     <div class="opt"><label>Your index</label>
@@ -3164,6 +3257,15 @@ async function renderSettings() {
     renderSettings();
   };
   showDataMove();
+  api("/api/cards").then(r => {
+    if (view !== "settings" || !$("#setCardAsk")) return;
+    $("#setCardAsk").checked = r.ask; $("#setCardAsk").disabled = false;
+    $("#cardDest").textContent = r.dest || "not chosen yet";
+  }).catch(() => {});
+  $("#setCardAsk").onchange = e => jpost("/api/cards", {ask: e.target.checked}).catch(er => toast(er.message));
+  $("#cardDestBtn").onclick = async () => {
+    try { const r = await jpost("/api/cards", {choose: true}); if (!r.cancelled) $("#cardDest").textContent = r.dest; } catch (e) { toast(e.message); }
+  };
   if (st.mcp && !st.mcp_running && !st.mcp_problem && mcpWaits++ < 20) setTimeout(() => { if (view === "settings") renderSettings().catch(() => {}); }, 3000);
 }
 // Settings > Move data: the app quits, movedata.py copies and checks everything, switches, and starts it again

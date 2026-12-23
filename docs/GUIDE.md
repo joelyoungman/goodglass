@@ -3,12 +3,27 @@
 How each part works. New here? Start with the [README](../README.md): install it, choose a shoot folder, and press ? in
 Cull for the keys.
 
-The **⚙** menu at the top right holds Settings, _review, Ignored, the version and Quit. The version line checks for a newer
-version; when there is one, an **Update** button shows next to the ⚙. **Quit** stops the app (not during an index run:
-quit when it's finished).
+The tabs along the top are **Search**, **Cull**, **People** and **Tidy up** (Duplicates, Blurry and Unreadable, switched
+with the buttons under it). The **⚙** menu at the top right holds Import from card, Folders, Settings, _review, Ignored,
+the version and Quit. The version line checks for a newer version; when there is one, an **Update** button shows next to
+the ⚙. **Quit** stops the app (not during an index run: quit when it's finished). Hover over (or tab to) any button for
+a short note on what it does.
+
+The **activity meter** (four small bars left of the index badge) shows how busy the computer is: processor, graphics
+card (an NVIDIA card on Windows), disk and network. Click it for the numbers. While GoodGlass itself is working (indexing,
+reading a shoot, copying from a card) it says what, with a pulsing dot. GoodGlass only goes online to check for updates
+and fetch its AI models, so other network traffic is other apps.
+
+**Import from a camera card**: put the card in a reader and GoodGlass offers to copy its new folders (Settings can turn
+the offer off; it's also in the ⚙ menu, and an **Import** button shows while a card is in). The folders keep the
+camera's names (a Sony's 10061204 is the 4 December folder) unless you rename them, or press **Name by date** for
+2026-12-04 style names. They go into the folder you choose the first time (Change… picks another, and it's
+remembered). It only copies: nothing on the card is changed or deleted, a file already copied is skipped, and a folder
+copied before counts as copied even after you renamed it. When the copy is done, **Cull** opens the newest folder. A
+camera plugged in by USB often doesn't show as a drive: use a card reader, or the camera's Mass Storage USB mode.
 
 **Settings** has two switches, both off for a new install:
-- **Photo library**: the Search, Duplicates, Blurry, Unreadable, People and Locations tabs, _review and Ignored in ⚙, the
+- **Photo library**: the Search, People and Tidy up tabs, Folders, _review and Ignored in ⚙, the
   folder box and the index badge. Off, GoodGlass is just for culling: it opens on "Which shoot are we culling?" and has just
   Cull and Settings (and loads no search model at start-up).
 - **MCP server for AI apps**: see [Using it with AI apps](#using-it-with-ai-apps).
@@ -67,7 +82,7 @@ Duplicates, but a copy elsewhere still shows, and Blurry and Unreadable still lo
   (or pick Photos only / Videos only next to the box), shown at their best-matching frame with ▶ and their length.
   The preview plays MP4, MOV and WebM (served with Range support, so seeking works); MTS, AVI and the like, or a
   codec the browser lacks, show their indexed frames instead, and Show in Explorer opens the file in Windows.
-- **Locations**: the indexed folders and drives, with photo and video counts, whether each is connected and whether
+- **Folders** (in ⚙): the indexed folders and drives, with photo and video counts, whether each is connected and whether
   it's in a Google Drive mirror. **Add location…** (the folder picker), **Index now**, **Remove…**.
 - **Duplicates**: exact, resized/re-saved copies, or bursts. Each exact/copies group pre-picks the copy to keep
   (highest resolution, then sharpest, then RAW over JPEG) and ticks the rest. Check bursts by eye: they are different shots.
@@ -189,7 +204,7 @@ the computer stays usable.
 **Videos** are searchable: each gets about one frame every 10 seconds (at most 12), read the same way as a photo. A
 search ranks a video by its best-matching frame and says where it is. Faces in videos aren't read.
 
-**Locations** are the folders and drives that are indexed. One that isn't connected (an unplugged drive) is skipped and
+**Folders** (in the ⚙ menu) are the folders and drives that are indexed. One that isn't connected (an unplugged drive) is skipped and
 its photos stay in the index; removing a location forgets what GoodGlass knew about its photos (after asking) and
 never touches its files. The first location is the main one. Each location has its own `_review` folder.
 

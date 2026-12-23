@@ -32,7 +32,7 @@ import cardimport
 import desktop
 import mediaindex as mi
 
-VERSION = "2.0.3"
+VERSION = "2.1.0"
 PORT = int(os.environ.get("MEDIA_INDEX_PORT", 8000))  # another port only for trying out a second copy
 REVIEW = "_review"  # each location has its own: <location>\_review\<same subfolder>
 EXPORT_DIR = Path.home() / "Downloads" / "GoodGlass export"
@@ -2381,11 +2381,20 @@ async def deletes(request):
 _imports = cardimport.Importer(cardimport.History(mi.DATA / "imports.json"))
 
 
-def _cards():
+def _card_roots(dest):
+    """The cards that are in, leaving out drives that hold the library or the import folder (a photo drive with a
+    DCIM folder at its top isn't a card)."""
+    return cardimport.card_roots([*(mi.locations() if library_on() else []), dest])
+
+
+def _cards(quick=False):
+    """quick: just which cards are in (the page asks every few seconds); else each card's folders and what's new."""
     s = settings()
     dest = s.get("import_to") or None
-    return {"cards": [cardimport.describe(root, label, dest, _imports.history) for root, label in cardimport.card_roots()],
-            "dest": dest, "ask": s.get("card_ask", True), "import": _imports.state}
+    roots = _card_roots(dest)
+    cards = [{"root": root, "label": label} for root, label in roots] if quick else \
+        [cardimport.describe(root, label, dest, _imports.history) for root, label in roots]
+    return {"cards": cards, "dest": dest, "ask": s.get("card_ask", True), "import": _imports.state}
 
 
 async def cards(request):
@@ -2406,7 +2415,7 @@ async def cards(request):
             if not dest.is_absolute():
                 return JSONResponse({"error": "give the whole path of the folder, e.g. E:\\Pictures"}, 400)
             save_settings(import_to=str(dest))
-    return JSONResponse(await run_sync(_cards))
+    return JSONResponse(await run_sync(_cards, request.method == "GET" and request.query_params.get("quick") == "1"))
 
 
 async def card_import(request):
@@ -2419,7 +2428,7 @@ async def card_import(request):
         _imports.stop()
         return JSONResponse(_imports.state)
     dest = settings().get("import_to")
-    roots = dict(cardimport.card_roots())
+    roots = dict(_card_roots(dest))
     try:
         if not dest:
             raise ValueError("choose where imports go first")
@@ -2643,7 +2652,7 @@ async def action(request):
             desktop.open_path(p)
         return JSONResponse({"done": done, "failed": []})
     if act == "edit":  # open in the photo editor; a JPEG with a RAW twin beside it opens the RAW
-        targets = [_raw_twin(p) for p in paths if p in known]
+        targets = list(dict.fromkeys(_raw_twin(p) for p in paths if p in known))  # a JPEG and its RAW: one
         if targets:
             await run_sync(open_with, targets, "editor")
         return JSONResponse({"done": targets, "failed": [], "editor": (editor() or {}).get("name")})

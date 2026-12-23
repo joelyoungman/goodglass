@@ -23,30 +23,39 @@ SKIP = {"MISC", "CANONMSC", "EOSMISC"}  # cameras' own housekeeping folders in D
 PART = ".goodglass-part"  # a file still being copied: renamed to its own name once it's all there
 
 
-def card_roots():
+def card_roots(skip=()):
     """[(root, label)] of the drives with a DCIM folder that aren't this computer's own disk: memory cards, card
-    readers and cameras in mass-storage mode."""
+    readers and cameras in mass-storage mode. skip: folders (the indexed ones, the import folder) whose drive isn't a
+    card even when it has a DCIM folder at its top."""
     found = []
+    mine = {os.path.splitdrive(str(p))[0].upper() for p in skip if p} if IS_WIN else set()
     if IS_WIN:
         import ctypes
 
         k32 = ctypes.windll.kernel32
-        mask = k32.GetLogicalDrives()
         system = os.environ.get("SystemDrive", "C:").upper()
-        for i, letter in enumerate(string.ascii_uppercase):
-            if not mask >> i & 1 or f"{letter}:" == system:
-                continue
-            root = f"{letter}:\\"
-            if k32.GetDriveTypeW(root) not in (2, 3):  # removable or fixed (some card readers say fixed); not CD or network
-                continue
-            name = ctypes.create_unicode_buffer(261)
-            if not k32.GetVolumeInformationW(root, name, 261, None, None, None, None, 0):
-                continue  # an empty card slot
-            if os.path.isdir(root + "DCIM"):
-                found.append((root, name.value or f"{letter}:"))
+        old = ctypes.c_uint()
+        k32.SetThreadErrorMode(0x0001, ctypes.byref(old))  # an empty card slot: no "insert a disk" box
+        try:
+            mask = k32.GetLogicalDrives()
+            for i, letter in enumerate(string.ascii_uppercase):
+                if not mask >> i & 1 or f"{letter}:" in (system, *mine):
+                    continue
+                root = f"{letter}:\\"
+                if k32.GetDriveTypeW(root) not in (2, 3):  # removable or fixed (some readers say fixed); not CD or network
+                    continue
+                name = ctypes.create_unicode_buffer(261)
+                if not k32.GetVolumeInformationW(root, name, 261, None, None, None, None, 0):
+                    continue  # an empty card slot
+                if os.path.isdir(root + "DCIM"):
+                    found.append((root, name.value or f"{letter}:"))
+        finally:
+            k32.SetThreadErrorMode(old.value, None)
     elif IS_MAC:
         for v in Path("/Volumes").iterdir() if Path("/Volumes").is_dir() else ():
             try:
+                if any(str(p).startswith(str(v) + "/") for p in skip if p):
+                    continue
                 if not v.is_symlink() and (v / "DCIM").is_dir():  # the start-up disk is a symlink to /
                     found.append((str(v), v.name))
             except OSError:
@@ -116,15 +125,32 @@ def scan(root):
     return sorted(out, key=lambda d: -d["last"])
 
 
+def same(path, size, mtime):
+    """Is the file at path this card file's copy? Same size and time (copies keep the time; a FAT card stores it to
+    2 seconds). Size alone isn't enough: a camera's uncompressed RAWs are all the same size."""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return False
+    return st.st_size == size and abs(st.st_mtime - mtime) <= 2
+
+
+def place(folder, name, size, mtime):
+    """(path, done) for a card file in folder: its copy when it's there already (done), else the first free name:
+    name, then name-2, name-3... A different photo that already has the name is never replaced."""
+    stem, ext = os.path.splitext(name)
+    for n in range(1, 1000):
+        path = Path(folder) / (name if n == 1 else f"{stem}-{n}{ext}")
+        if same(path, size, mtime):
+            return path, True
+        if not path.exists():  # a .goodglass-part left by a crash is simply copied over
+            return path, False
+    raise OSError(f"too many files called {name} in {folder}")
+
+
 def copied(folder, dest):
-    """How many of a card folder's files are already in dest with the same size."""
-    n = 0
-    for src, (name, size, _) in folder["_list"]:
-        try:
-            n += (Path(dest) / name).stat().st_size == size
-        except OSError:
-            pass
-    return n
+    """How many of a card folder's files are already in dest (same name, size and time)."""
+    return sum(place(dest, name, size, mtime)[1] for _, (name, size, mtime) in folder["_list"])
 
 
 class History:
@@ -205,7 +231,7 @@ class Importer:
                 jobs.append((f, dest / name))
             if not jobs:
                 raise ValueError("choose at least one folder")
-            need = sum(f["bytes"] for f, _ in jobs)
+            need = sum(size for f, to in jobs for _, (name, size, mtime) in f["_list"] if not place(to, name, size, mtime)[1])
             free = _free(dest)
             if free is not None and free < need + 200_000_000:
                 raise ValueError(f"not enough room on that drive: the folders need {need / 1e9:.1f} GB and "
@@ -229,22 +255,24 @@ class Importer:
                     if self._stop.is_set():
                         s["stopped"] = True
                         return
-                    target = to / name
                     s["current"] = name
-                    try:
-                        if target.stat().st_size == size:  # copied before
-                            s["skipped"] += 1
-                            s["done"] += 1
-                            s["bytes_done"] += size
-                            continue
-                    except OSError:
-                        pass
+                    target, done = place(to, name, size, mtime)
+                    if done:  # copied before
+                        s["skipped"] += 1
+                        s["done"] += 1
+                        s["bytes_done"] += size
+                        continue
                     part = target.with_name(target.name + PART)
-                    shutil.copy2(src, part)
-                    if part.stat().st_size != size:
+                    try:
+                        shutil.copy2(src, part)
+                        if part.stat().st_size != size:
+                            raise OSError(f"{name} didn't copy whole: the card may have been taken out")
+                        if target.exists():  # appeared meanwhile: never replace it
+                            raise OSError(f"{target.name} appeared in the folder while copying")
+                        os.replace(part, target)
+                    except BaseException:
                         part.unlink(missing_ok=True)
-                        raise OSError(f"{name} didn't copy whole: the card may have been taken out")
-                    os.replace(part, target)
+                        raise
                     s["done"] += 1
                     s["bytes_done"] += size
                 self.history.add(History.key(label, folder), to)

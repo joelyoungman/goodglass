@@ -83,10 +83,15 @@ curl "http://localhost:8000/api/info?path=E%3A%5CPictures%5C2024%5CIMG_0412.JPG"
 ### `GET /api/composition`: what made a photo work
 
 `path` of an indexed photo. The composition it hits, as the Tips overlay draws it: `subject` ([x, y] shares of the
-frame, from the faces or what stands out), `horizon` ({y, angle} of a clear line across the frame), `symmetry` (0-1,
-left against right), `lines` (leading lines, [x0, y0, x1, y1] shares) and `lines_to` (where they meet), and `hits`, the
-plain-words list (`[{"k": "thirds", "text": "Subject on a thirds point"}, ...]`). Measured from the large preview the
-first time it's asked for. 404 for a path that isn't an indexed photo.
+frame), `subject_box` ([x, y, w, h] shares), `subject_by` (how it was found: `faces`, `object` (a person, animal,
+vehicle, board or ball the object detector saw), `focus` (the camera's focus point) or `stands out`) and
+`subject_label` (`person`, `surfer`, `dog`...), `horizon` ({y, angle} of a clear line across the frame), `symmetry` (0-1,
+left against right), `lines` (leading lines, [x0, y0, x1, y1] shares) and `lines_to` (where they meet), `hits`, the
+plain-words list of what it does (`[{"k": "thirds", "text": "The surfer on a thirds point"}, ...]`; other `k`s:
+`thirds_line`, `centre`, `fills`, `level`, `line_third`, `upright`, `symmetry`, `lines`, `triangle`, `clean`, `soft`,
+`apart`, `space`, `high_key`, `low_key`, `colours`), and `tries`, the few things worth trying (`blends`, `busy`,
+`bright_edge`). Measured from the large preview the first time it's asked for. 404 for a path that isn't an indexed
+photo.
 
 ### `GET /api/focal35`: focal length as on full frame
 
@@ -112,6 +117,8 @@ size), or `null` when the camera doesn't record either.
 ### The index
 
 - `GET /api/status`: counts (photos, videos, unreadable), whether an index run is going and its progress line.
+- `GET /api/activity`: how busy the computer is: `{"cpu": 12.5, "gpu": 3 (null without an NVIDIA card), "disk",
+  "down", "up" (bytes a second since the last call), "tasks": [{"what": "Indexing", "detail": "..."}]}`.
 - `GET /api/config`: the indexed locations, counts, and the export folder.
 
 ## Pictures and video
@@ -126,6 +133,16 @@ curl -o preview.jpg "http://localhost:8000/thumb?size=l&path=E%3A%5CPictures%5C2
 ```
 
 Only files that are in the index are served.
+
+## Camera cards
+
+- `GET /api/cards` (`?quick=1`: only each card's `root` and `label`, cheap to ask often): `{"cards": [{"root": "F:\\", "label", "folders": [{"name", "files", "bytes", "first", "last",
+  "date_name", "videos", "copied", "to", "before"}]}], "dest": where imports go, "ask": offer when a card goes in,
+  "import": the copy's progress}`. A card is a removable drive with a DCIM folder.
+- `POST /api/cards` with `{"ask": false}`, `{"dest": "E:\\Photos"}` or `{"choose": true}` (a folder picker).
+- `POST /api/import` with `{"root": "F:\\", "folders": [{"name": "10061204", "as": "2026-12-04"}]}` copies those
+  folders in the background (only copies: the card isn't changed); `{"stop": true}` stops it. `GET /api/import`:
+  `{"running", "done", "total", "bytes_done", "bytes_total", "current", "folders", "error", "stopped"}`.
 
 ## Culling (for scripts that help with a shoot)
 

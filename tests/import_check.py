@@ -37,9 +37,9 @@ def main():
     dec4 = datetime(2026, 12, 4, 10, 30).timestamp()
     dec23 = datetime(2026, 12, 23, 19, 5).timestamp()
     for i in range(3):
-        made(card / "DCIM" / "10061204" / f"JOE0{i}.ARW", 3000 + i, dec4 + i)
-        made(card / "DCIM" / "10061204" / f"JOE0{i}.JPG", 1000 + i, dec4 + i)
-    made(card / "DCIM" / "10161223" / "JOE10.JPG", 500, dec23)
+        made(card / "DCIM" / "10061204" / f"DSC0{i}.ARW", 3000 + i, dec4 + i)
+        made(card / "DCIM" / "10061204" / f"DSC0{i}.JPG", 1000 + i, dec4 + i)
+    made(card / "DCIM" / "10161223" / "DSC10.JPG", 500, dec23)
     made(card / "DCIM" / "MISC" / "x.dat", 10, dec23)  # the camera's own: left out
     made(card / ci.SONY_VIDEO / "C0001.MP4", 4000, dec4 + 60)
     made(card / ci.SONY_VIDEO / "C0001M01.XML", 300, dec4 + 60)
@@ -63,8 +63,8 @@ def main():
     s = wait(imp)
     assert not s["error"] and s["done"] == s["total"] == 9 and s["skipped"] == 0, s
     got = sorted(p.name for p in (dest / "10061204").iterdir())
-    assert got == ["C0001.MP4", "C0001M01.XML", "JOE00.ARW", "JOE00.JPG", "JOE01.ARW", "JOE01.JPG", "JOE02.ARW", "JOE02.JPG"], got
-    assert (dest / "2026-12-23 Evening" / "JOE10.JPG").stat().st_mtime == dec23  # dates kept
+    assert got == ["C0001.MP4", "C0001M01.XML", "DSC00.ARW", "DSC00.JPG", "DSC01.ARW", "DSC01.JPG", "DSC02.ARW", "DSC02.JPG"], got
+    assert (dest / "2026-12-23 Evening" / "DSC10.JPG").stat().st_mtime == dec23  # dates kept
     assert not list(dest.rglob("*" + ci.PART))
 
     # the renamed folder still counts as copied; the videos-only day is still new
@@ -72,11 +72,22 @@ def main():
     assert seen["10161223"]["before"] and seen["10161223"]["copied"] == 1 and seen["10161223"]["to"].endswith("Evening")
     assert seen["10061204"]["copied"] == 8 and seen["2026-12-10 videos"]["copied"] == 0
 
-    # again: nothing copied twice; a file that was cut short is copied again
-    (dest / "10061204" / "JOE01.ARW").write_bytes(b"short")
+    # again: nothing copied twice. A different file with a card file's name (another day's DSC00001, or a RAW of the
+    # very same size, as uncompressed RAWs are) is never replaced or mistaken for the copy: the card's goes beside it.
+    (dest / "10061204" / "DSC01.ARW").write_bytes(b"short")
+    other = dest / "10061204" / "DSC02.JPG"
+    made(other, 1002, dec4 - 86400)
+    keep = other.read_bytes()
     imp.start(str(card), "SONY", dest, [{"name": "10061204"}])
     s = wait(imp)
-    assert s["skipped"] == 7 and s["done"] == 8 and (dest / "10061204" / "JOE01.ARW").stat().st_size == 3001, s
+    assert s["skipped"] == 6 and s["done"] == 8, s
+    assert (dest / "10061204" / "DSC01.ARW").read_bytes() == b"short" and other.read_bytes() == keep
+    assert (dest / "10061204" / "DSC01-2.ARW").stat().st_size == 3001
+    assert (dest / "10061204" / "DSC02-2.JPG").read_bytes() == (card / "DCIM" / "10061204" / "DSC02.JPG").read_bytes()
+    imp.start(str(card), "SONY", dest, [{"name": "10061204"}])
+    s = wait(imp)
+    assert s["skipped"] == 8, s  # the -2 copies count as copied
+    assert ci.copied(ci.scan(card)[2], dest / "10061204") == 8
 
     for bad in ([], [{"name": "nope"}], [{"name": "10061204", "as": ".."}]):
         try:
