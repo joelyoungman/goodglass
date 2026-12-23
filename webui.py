@@ -28,6 +28,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
+import cardimport
 import desktop
 import mediaindex as mi
 
@@ -996,6 +997,16 @@ async def update(request):
 
 async def favicon(request):
     return FileResponse(mi.ROOT / "webui.ico", headers={"Cache-Control": "max-age=86400"})
+
+
+FONTS = {"Manrope.ttf": "font/ttf"}  # the page's typeface (SIL Open Font License, licenses/Manrope-OFL.txt)
+
+
+async def font(request):
+    name = request.path_params["name"]
+    if name not in FONTS or not (mi.ROOT / "fonts" / name).is_file():
+        return Response(status_code=404)
+    return FileResponse(mi.ROOT / "fonts" / name, media_type=FONTS[name], headers={"Cache-Control": "max-age=604800"})
 
 
 async def config(request):
@@ -2365,6 +2376,117 @@ async def deletes(request):
     return JSONResponse({"error": "unknown action"}, 400)
 
 
+# ---------- import from a camera's card: copy its new folders in as they are, then cull ----------
+
+_imports = cardimport.Importer(cardimport.History(mi.DATA / "imports.json"))
+
+
+def _cards():
+    s = settings()
+    dest = s.get("import_to") or None
+    return {"cards": [cardimport.describe(root, label, dest, _imports.history) for root, label in cardimport.card_roots()],
+            "dest": dest, "ask": s.get("card_ask", True), "import": _imports.state}
+
+
+async def cards(request):
+    """GET: {cards: [{root, label, folders}], dest: the folder imports go to (or None), ask: offer an import when a
+    card goes in, import: the copy's progress}. POST {ask} or {dest}: change those; {choose: true}: pick dest."""
+    if request.method == "POST":
+        body = await request.json()
+        if "ask" in body:
+            save_settings(card_ask=bool(body["ask"]))
+        if body.get("choose"):
+            start = Path(settings().get("import_to") or "")
+            picked = await run_sync(choose_folder, start if str(start) != "." and start.is_dir() else Path.home())
+            if not picked:
+                return JSONResponse({"cancelled": True})
+            save_settings(import_to=str(Path(picked)))
+        elif body.get("dest"):
+            dest = Path(str(body["dest"]).strip().strip('"'))
+            if not dest.is_absolute():
+                return JSONResponse({"error": "give the whole path of the folder, e.g. E:\\Pictures"}, 400)
+            save_settings(import_to=str(dest))
+    return JSONResponse(await run_sync(_cards))
+
+
+async def card_import(request):
+    """POST {root, folders: [{name, as}]}: copy those card folders into the import folder, in the background.
+    {stop: true}: stop after the file being copied. GET: progress."""
+    if request.method == "GET":
+        return JSONResponse(_imports.state)
+    body = await request.json()
+    if body.get("stop"):
+        _imports.stop()
+        return JSONResponse(_imports.state)
+    dest = settings().get("import_to")
+    roots = dict(cardimport.card_roots())
+    try:
+        if not dest:
+            raise ValueError("choose where imports go first")
+        if body.get("root") not in roots:
+            raise ValueError("that card isn't there any more")
+        state = await run_sync(_imports.start, body["root"], roots[body["root"]], dest, body.get("folders") or [])
+    except (ValueError, RuntimeError, OSError) as e:
+        return JSONResponse({"error": str(e)}, 400)
+    return JSONResponse(state)
+
+
+# ---------- the activity meter: how busy the computer is, and what GoodGlass itself is doing ----------
+
+_load = {"t": 0.0, "io": 0, "recv": 0, "sent": 0, "gpu": None, "lock": threading.Lock()}
+
+
+def _gpu_load():
+    """An NVIDIA card's load in %, or None (no card, a Mac, or no driver). NVML is set up once."""
+    if _load["gpu"] is None:
+        try:
+            import pynvml
+            pynvml.nvmlInit()
+            _load["gpu"] = pynvml.nvmlDeviceGetHandleByIndex(0)
+        except Exception:  # no NVIDIA driver, or not Windows: no GPU reading
+            _load["gpu"] = False
+    if not _load["gpu"]:
+        return None
+    try:
+        import pynvml
+        return pynvml.nvmlDeviceGetUtilizationRates(_load["gpu"]).gpu
+    except Exception:
+        return None
+
+
+def _activity():
+    import psutil
+    with _load["lock"]:
+        now = time.monotonic()
+        d, n = psutil.disk_io_counters(), psutil.net_io_counters()
+        io = (d.read_bytes + d.write_bytes) if d else 0
+        dt = now - _load["t"]
+        out = {"cpu": psutil.cpu_percent(None), "gpu": _gpu_load(), "disk": None, "down": None, "up": None}
+        if _load["t"] and dt > 0.2:
+            out["disk"] = max(0, io - _load["io"]) / dt
+            out["down"] = max(0, n.bytes_recv - _load["recv"]) / dt
+            out["up"] = max(0, n.bytes_sent - _load["sent"]) / dt
+        _load.update(t=now, io=io, recv=n.bytes_recv, sent=n.bytes_sent)
+    tasks = []
+    if mi.index_running():
+        tasks.append({"what": "Indexing", "detail": _progress()})
+    if LOOKS.get("running"):
+        tasks.append({"what": "Reading the shoot", "detail": f"{LOOKS['done']} of {LOOKS['total']} photos"})
+    s = _imports.state
+    if s.get("running"):
+        tasks.append({"what": "Copying from the card", "detail": f"{s['done']} of {s['total']} files"})
+    if _disk["running"]:
+        tasks.append({"what": "Checking for new photos", "detail": ""})
+    out["tasks"] = tasks
+    return out
+
+
+async def activity(request):
+    """{cpu, gpu (None without an NVIDIA card), disk, down, up (bytes a second since the last call; None the first
+    time), tasks: [{what, detail}] GoodGlass is doing}. For the meter in the header; nothing leaves the computer."""
+    return JSONResponse(await run_sync(_activity))
+
+
 async def open_file(request):
     """Open one shot in Photoshop (its copy in Selects once it's there; a RAW opens in Camera Raw), or show it in Explorer."""
     body = await request.json()
@@ -2567,6 +2689,7 @@ app = Starlette(exception_handlers={mi.LibraryProblem: library_error, mi.DiskFul
     Route("/api/people", endpoint(people)),
     Route("/api/names", endpoint(names)),
     Route("/api/status", endpoint(status)),
+    Route("/api/activity", endpoint(activity)),
     Route("/api/index", endpoint(start_index), methods=["POST"]),
     Route("/api/person", endpoint(person)),
     Route("/api/info", endpoint(info)),
@@ -2584,6 +2707,8 @@ app = Starlette(exception_handlers={mi.LibraryProblem: library_error, mi.DiskFul
     Route("/focus", endpoint(focus)),
     Route("/api/deletes", endpoint(deletes), methods=["POST"]),
     Route("/api/openfile", endpoint(open_file), methods=["POST"]),
+    Route("/api/cards", endpoint(cards), methods=["GET", "POST"]),
+    Route("/api/import", endpoint(card_import), methods=["GET", "POST"]),
     Route("/api/shootkind", endpoint(shoot_kind), methods=["POST"]),
     Route("/api/editors", endpoint(editors), methods=["GET", "POST"]),
     Route("/api/openselects", endpoint(open_selects), methods=["POST"]),
@@ -2606,6 +2731,7 @@ app = Starlette(exception_handlers={mi.LibraryProblem: library_error, mi.DiskFul
     Route("/api/move-data", endpoint(move_data), methods=["GET", "POST"]),
     Route("/api/quit", endpoint(quit_app), methods=["POST"]),
     Route("/favicon.ico", endpoint(favicon)),
+    Route("/fonts/{name}", endpoint(font)),
 ])
 
 

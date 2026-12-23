@@ -31,11 +31,11 @@ DIST = ROOT / "dist"
 NAME = "GoodGlass"
 UV_VERSION = "0.13.6"
 
-APP_FILES = ["aesthetics.py", "desktop.py", "exporting.py", "getffmpeg.py", "mediaindex.py", "mcp_server.py", "migrate.py", "movedata.py",
+APP_FILES = ["aesthetics.py", "cardimport.py", "desktop.py", "exporting.py", "getffmpeg.py", "mediaindex.py", "mcp_server.py", "migrate.py", "movedata.py",
              "webui.py",
              "webui.html", "webui.ico", "style_words.npz", "pyproject.toml", "uv.lock", ".python-version", "README.md", "THIRD-PARTY.md",
              "docs/API.md", "docs/GUIDE.md", "docs/INDEX-FORMAT.md"]
-APP_DIRS = ["installer", "licenses"]
+APP_DIRS = ["fonts", "installer", "licenses"]
 MODELS = {  # name: (url, sha256), checked against the copies the index was built with
     "face_detection_yunet_2023mar.onnx": (
         "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",

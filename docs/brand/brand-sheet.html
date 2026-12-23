@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GoodGlass brand sheet</title>
+<style>
+@font-face { font-family: "Manrope"; src: url("../../fonts/Manrope.ttf") format("truetype"); font-weight: 200 800; font-display: swap; }
+:root { --abyss: #0B1215; --deep: #111C20; --reef: #172629; --current: #243A40; --foam: #E8EEEC; --mist: #8EA4A6;
+  --lagoon: #3AAFB9; --lagoon-hi: #62C9D1; --kelp: #14606A; --seaglass: #5DC98F; --sand: #D9C49F; --sunlit: #E3C27A; --shell: #EBD9C9; --coral: #E46F5F; }
+body { margin: 0; background: var(--abyss); color: var(--foam); font: 15px/1.55 Manrope, system-ui, sans-serif; padding: 48px; }
+h1 { font-weight: 300; font-size: 40px; letter-spacing: -.02em; margin: 0 0 4px; }
+h2 { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; color: var(--mist); margin: 48px 0 16px; }
+p { color: var(--mist); max-width: 640px; }
+.row { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; }
+.tile { background: var(--deep); border: 1px solid var(--current); border-radius: 16px; padding: 28px; display: flex; gap: 22px; align-items: center; }
+.tile.light { background: #F4F1EC; color: #0B1215; border-color: #E2DBD0; }
+.word { font-weight: 600; font-size: 34px; letter-spacing: -.015em; }
+.word span { font-weight: 300; color: var(--lagoon-hi); }
+.light .word span { color: #1E7F88; }
+.sw { width: 150px; border-radius: 12px; overflow: hidden; border: 1px solid var(--current); background: var(--deep); }
+.sw i { display: block; height: 78px; }
+.sw div { padding: 8px 10px; font-size: 12px; }
+.sw b { display: block; font-size: 13px; }
+.sw code { color: var(--mist); }
+.type div { margin: 6px 0; }
+</style>
+</head>
+<body>
+<h1>GoodGlass</h1>
+<p>Deep water, still glass. A calm, premium, understated look: the photos are the colour; the app is the sea they sit in.</p>
+
+<h2>Mark and wordmark</h2>
+<div class="row">
+  <div class="tile"><img src="goodglass-mark.svg" width="160" height="160" alt=""></div>
+  <div class="tile"><img src="goodglass-mark.svg" width="48" height="48" alt=""><img src="goodglass-mark.svg" width="24" height="24" alt=""><img src="goodglass-mark.svg" width="16" height="16" alt=""></div>
+  <div class="tile"><img src="goodglass-mark.svg" width="44" height="44" alt=""><span class="word">Good<span>Glass</span></span></div>
+  <div class="tile light"><img src="goodglass-mark.svg" width="44" height="44" alt=""><span class="word">Good<span>Glass</span></span></div>
+</div>
+
+<h2>Colour</h2>
+<div class="row" id="sw"></div>
+
+<h2>Type: Manrope</h2>
+<div class="type">
+  <div style="font-size:34px;font-weight:300;letter-spacing:-.02em">Which shoot are we culling?</div>
+  <div style="font-size:20px;font-weight:600">Subject on a thirds point · sharp focus · eyes open</div>
+  <div style="font-size:15px;font-weight:400;color:var(--mist)">Body: every photo is looked at, bursts are grouped, and the best of each group is suggested.</div>
+  <div style="font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--mist)">Section label</div>
+</div>
+<script>
+const sw = [["Abyss", "--abyss", "page background"], ["Deep", "--deep", "panels"], ["Reef", "--reef", "raised controls"], ["Current", "--current", "lines"],
+  ["Foam", "--foam", "text"], ["Mist", "--mist", "quiet text"], ["Lagoon", "--lagoon", "action, focus"], ["Kelp", "--kelp", "selected"],
+  ["Seaglass", "--seaglass", "keep, pick, good"], ["Sunlit sand", "--sunlit", "stars, attention"], ["Sand", "--sand", "warm accent"], ["Shell", "--shell", "highlight"], ["Coral", "--coral", "reject, delete"]];
+for (const [n, v, use] of sw) {
+  const c = getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  document.getElementById("sw").insertAdjacentHTML("beforeend", `<div class="sw"><i style="background:${c}"></i><div><b>${n}</b><code>${c}</code><br>${use}</div></div>`);
+}
+</script>
+</body>
+</html>

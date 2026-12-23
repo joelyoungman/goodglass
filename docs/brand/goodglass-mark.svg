@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="GoodGlass">
+  <title>GoodGlass</title>
+  <defs>
+    <linearGradient id="gg-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B4C57"/>
+      <stop offset="1" stop-color="#3E9AA0"/>
+    </linearGradient>
+    <linearGradient id="gg-sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14606A"/>
+      <stop offset="1" stop-color="#062027"/>
+    </linearGradient>
+    <clipPath id="gg-lens"><circle cx="32" cy="32" r="27"/></clipPath>
+  </defs>
+  <circle cx="32" cy="32" r="31" fill="#0B1215"/>
+  <g clip-path="url(#gg-lens)">
+    <rect x="0" y="0" width="64" height="23.5" fill="url(#gg-sky)"/>
+    <rect x="0" y="23" width="64" height="41" fill="url(#gg-sea)"/>
+    <path d="M3 44 C13 37 21 36 28 41 C34 45.5 42 46 50 40 C54 37 58 36.5 62 37.5 L62 64 L3 64 Z" fill="#0A2E36"/>
+    <path d="M3 44 C13 37 21 36 28 41 C34 45.5 42 46 50 40 C54 37 58 36.5 62 37.5" fill="none" stroke="#A8E6DD" stroke-width="1.7" stroke-linecap="round"/>
+    <path d="M3 57 C20 51.5 44 51.5 62 57 L62 64 L3 64 Z" fill="#D9C49F"/>
+  </g>
+  <circle cx="32" cy="32" r="27.6" fill="none" stroke="#CFE9E5" stroke-opacity=".85" stroke-width="1.4"/>
+  <path d="M13.5 21 A21 21 0 0 1 29 10.6" fill="none" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

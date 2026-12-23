@@ -23,6 +23,8 @@ dependencies = [
     "send2trash==2.1.0",
     "matplotlib==3.11.2",
     "truststore>=0.10,<1",  # HTTPS with the computer's own trusted certificates (uv's Python may lack some)
+    "psutil==7.2.2",  # the activity meter: processor, disk and network load
+    "nvidia-ml-py==13.620.70; sys_platform == 'win32'",  # the activity meter: an NVIDIA card's load
 ]
 
 [project.optional-dependencies]

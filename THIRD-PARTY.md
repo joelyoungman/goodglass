@@ -16,6 +16,7 @@ runs; GoodGlass doesn't contain or distribute it.
 | SFace face recognizer (`face_recognition_sface_2021dec.onnx`) | telling people apart | Apache-2.0 | [opencv/opencv_zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) |
 | MediaPipe Face Landmarker (`face_landmarker.task`) | eyes open/closed and smiles | Apache-2.0 | [Google AI Edge](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) |
 | MediaPipe Object Detector, EfficientDet-Lite2 (`efficientdet_lite2.tflite`) | what a photo is of, for where the subject sits | Apache-2.0 | [Google AI Edge](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) |
+| Manrope typeface (`fonts/Manrope.ttf`) | the app's lettering | SIL Open Font License 1.1 (`licenses/Manrope-OFL.txt`) | [googlefonts/manrope](https://github.com/googlefonts/manrope) |
 | ffmpeg, ffprobe | video frames, lengths, playable copies | GPL-3.0 (builds with libx264) | Windows: [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) via [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg); Mac: [martin-riedl.de](https://ffmpeg.martin-riedl.de). Source: [ffmpeg.org](https://ffmpeg.org/download.html) |
 | PyTorch, Transformers | runs SigLIP | BSD-3, Apache-2.0 | |
 | MediaPipe, OpenCV | runs the face models | Apache-2.0 | |

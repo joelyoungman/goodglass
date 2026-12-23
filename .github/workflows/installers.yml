@@ -56,7 +56,7 @@ jobs:
         run: |
           $home_ = Join-Path $env:LOCALAPPDATA "GoodGlass"
           $env:GOODGLASS_MODELS = "$home_\app\models"
-          foreach ($t in "index_check", "app_check", "disk_space_check", "coach_check", "shoot_tip_check") {
+          foreach ($t in "index_check", "app_check", "disk_space_check", "coach_check", "shoot_tip_check", "import_check") {
             & "$home_\venv\Scripts\python.exe" "tests\$t.py"
             if ($LASTEXITCODE -ne 0) { throw "$t failed" }
           }
@@ -164,7 +164,7 @@ jobs:
       - name: The other checks, with the installed libraries
         run: |
           APPH="$HOME/Library/Application Support/GoodGlass"
-          for t in index_check app_check disk_space_check coach_check shoot_tip_check; do
+          for t in index_check app_check disk_space_check coach_check shoot_tip_check import_check; do
             GOODGLASS_MODELS="$APPH/app/models" "$APPH/venv/bin/python" "tests/$t.py"
           done
       - name: The Update button, over that copy and its library
