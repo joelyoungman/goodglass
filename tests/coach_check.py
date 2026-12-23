@@ -102,6 +102,38 @@ def main():
     soft = behind(128 + blurred / blurred.std() * 45)
     assert "soft" in soft and "clean" not in soft, soft
     assert not {"soft", "clean"} & set(behind(128 + noise * 45))  # a busy, sharp background
+    # the subject: faces first, then what the detector found (a surfer is the person and the board), then what stands out
+    blank = np.full((200, 300, 3), 120, np.uint8)
+    surfer = a.find_subject(blank, (), [("person", 0.9, [0.6, 0.3, 0.05, 0.12]), ("surfboard", 0.6, [0.58, 0.4, 0.1, 0.03]),
+                                        ("person", 0.55, [0.8, 0.6, 0.2, 0.4]), ("vase", 0.9, [0.1, 0.1, 0.3, 0.3])])
+    assert surfer["label"] == "surfer" and surfer["by"] == "object" and abs(surfer["at"][0] - 0.625) < 0.01, surfer
+    pair = a.find_subject(blank, (), [("dog", 0.8, [0.1, 0.3, 0.2, 0.3]), ("dog", 0.7, [0.5, 0.3, 0.2, 0.3])])
+    assert pair["label"] == "dogs" and pair["box"] == [0.1, 0.3, 0.6, 0.3], pair
+    assert a.find_subject(blank, [[0.4, 0.3, 0.2, 0.3]], [("dog", 0.9, [0, 0, 1, 1])])["by"] == "faces"
+    assert a.find_subject(blank, (), [("banana", 0.9, [0.4, 0.4, 0.2, 0.2])]) is None  # nothing stands out on grey
+    assert a.find_subject(blank, (), (), (0.3, 0.6))["by"] == "focus"
+    spot = blank.copy()
+    cv2.circle(spot, (200, 70), 18, (220, 40, 40), -1)  # a red ball off-centre on grey
+    seen = a.find_subject(spot)
+    assert seen["by"] == "stands out" and abs(seen["at"][0] - 0.667) < 0.03 and abs(seen["at"][1] - 0.35) < 0.03, seen
+    assert a.placement([0.34, 0.66])[1] == "subject on a third" and a.placement([0.34, 0.5])[1] == "subject on a thirds line"
+    assert a.placement([0.5, 0.5], [0.1, 0.05, 0.8, 0.9])[1] == "subject fills the frame"
+    # more of what judges look for
+    assert a.separation(spot, seen["box"])["tone"] >= a.STANDS_APART
+    dull = blank.copy()
+    dull[60:100, 120:170] = 124
+    assert a.separation(dull, [0.4, 0.3, 0.17, 0.2])["tone"] < a.BLENDS
+    hot = np.full((200, 300, 3), 60, np.uint8)
+    hot[0:12, 280:300] = 255  # a small bright patch in the top corner, far from the subject
+    assert a.bright_edge(hot, [0.3, 0.4, 0.2, 0.2]) in ("top", "right") and a.bright_edge(hot, [0.85, 0, 0.15, 0.2]) is None
+    two = np.zeros((100, 200, 3), np.uint8)
+    two[:, :100], two[:, 100:] = (230, 120, 30), (30, 90, 220)  # orange and blue
+    assert a.colour_scheme(two) == "opposites" and a.colour_scheme(np.full((50, 50, 3), 128, np.uint8)) is None
+    assert a.tonal_key(np.full((50, 50), 220)) == "high" and a.tonal_key(np.r_[np.full(95, 20), np.full(5, 230)]) == "low"
+    looks = {**LOOKS, "subject_box": [0.4, 0.3, 0.17, 0.2], "apart": {"tone": 3, "sharp": 1.0}}
+    j = a.judge(looks, sharp_score=95, kind="scenery")
+    framing = next(r for r in j["report"] if r["k"] == "framing")
+    assert "blends" in framing["note"] and framing["v"] <= 0.6 and "blends" in j["coach"]["next"], (framing, j["coach"])
     # style notes: the vector has to match, and so does the picture or the shutter speed
     w, root = a.style_words(), Path(a.__file__).parent
     assert w["revision"] in (root / "mediaindex.py").read_text(encoding="utf-8"), "style_words.npz is for another model: run scripts/build_style_words.py"

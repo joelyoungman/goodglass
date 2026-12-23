@@ -46,6 +46,9 @@ MODELS = {  # name: (url, sha256), checked against the copies the index was buil
     "face_landmarker.task": (
         "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
         "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"),
+    "efficientdet_lite2.tflite": (  # what a photo is of, for where the subject sits
+        "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float16/1/efficientdet_lite2.tflite",
+        "5d4ebec1029bc9907aeadb9e7b4ac9cb1da6a19d01ad375210a9ae18ba173302"),
 }
 UV_WIN = f"https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/uv-x86_64-pc-windows-msvc.zip"
 UV_WIN_SHA = "a2a8820d5eea32f08ef467ef3b7f66883a9b076d5737a2fc2fbb5f458d1bb50f"
@@ -80,7 +83,7 @@ def version():
 
 
 def get_models(folder):
-    """The face models, into folder."""
+    """The face and object models, into folder."""
     folder.mkdir(exist_ok=True)
     for name, (url, sha) in MODELS.items():
         (folder / name).write_bytes(fetch(url, sha))

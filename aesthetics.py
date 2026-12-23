@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-LOOKS_V = 4  # bump when a measure changes, so old results are measured again
+LOOKS_V = 5  # bump when a measure changes, so old results are measured again
 
 # colourfulness bands from Hasler & Süsstrunk's table: 15 slightly, 33 moderately, 45 averagely, 59 quite, 82 highly
 MUTED, MODERATE, GOOD_COLOUR = 15, 33, 59
@@ -29,6 +29,7 @@ FLAT, A_LITTLE_FLAT = 0.35, 0.55  # brightness spread (2nd-98th percentile, 0-1)
 POWER_POINT = 0.09  # subject this close to a thirds intersection (share of the frame) is "on a third"
 CENTRED = 0.08
 EDGE = 0.08  # subject closer than this to an edge: "at the very edge"
+FILLS, FILLS_TALL, FILLS_AREA = 0.7, 0.85, 0.45  # a subject this wide, tall or big fills the frame: where it "sits" is moot
 LEVEL, TILTED = 1.0, 2.5  # degrees
 MAX_TILT = 8.0  # more than this is on purpose (a Dutch angle) or not a horizon: not judged
 EDGE_CUT = 0.003  # a face box this close to the frame's edge is cut off
@@ -106,26 +107,273 @@ def tilt(gray):
     return None if abs(a) > MAX_TILT else round(a, 1)
 
 
-def saliency_subject(rgb):
-    """(x, y) fractions of what stands out in the photo (spectral residual saliency, Hou & Zhang 2007), or None if
-    nothing stands out from the rest (a landscape, a busy scene)."""
+def _spread(m):
+    lo, hi = np.percentile(m, (1, 99.5))
+    return np.clip((m - lo) / ((hi - lo) or 1), 0, 1).astype(np.float32)
+
+
+def standout(rgb):
+    """{at: [x, y], box: [x, y, w, h]} (fractions) of the one thing that stands out in the photo, or None if nothing
+    does on its own (a landscape, a busy scene). rgb: about 320 px across. Three signs, added up: how different its
+    colour and brightness are from the frame's edges, which are usually background (Wei et al. 2012); what the
+    spectral residual picks out (Hou & Zhang 2007); and, more so when the background is thrown out of focus, where the
+    detail is sharpest. Bands right across the frame (sea, a tree line, the sky) are layers, not a subject."""
     import cv2
 
-    gray = cv2.cvtColor(cv2.resize(rgb, (64, 64), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY).astype(np.float32)
-    f = np.fft.fft2(gray)
+    h, w = rgb.shape[:2]
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    lab = cv2.cvtColor(cv2.GaussianBlur(rgb, (0, 0), 2), cv2.COLOR_RGB2LAB).astype(np.float32)
+    b = max(2, round(0.06 * min(h, w)))
+    sides = (lab[:b], lab[-b:], lab[:, :b], lab[:, -b:])
+    dist = np.stack([np.linalg.norm(lab - np.median(s.reshape(-1, 3), axis=0), axis=2) for s in sides])
+    differs = cv2.GaussianBlur(np.sort(dist, axis=0)[1], (0, 0), max(w, h) / 60)  # 2nd nearest: the subject may touch one side
+    g64 = cv2.resize(gray, (64, 64), interpolation=cv2.INTER_AREA)
+    f = np.fft.fft2(g64)
     log_amp = np.log(np.abs(f) + 1e-6)
-    residual = log_amp - cv2.blur(log_amp, (3, 3))
-    sal = np.abs(np.fft.ifft2(np.exp(residual + 1j * np.angle(f)))) ** 2
-    sal = cv2.GaussianBlur(sal.astype(np.float32), (0, 0), 2.5)
-    sal /= sal.max() or 1
-    ys, xs = np.nonzero(sal >= 0.5)
-    if len(xs) < 4:
+    sr = np.abs(np.fft.ifft2(np.exp(log_amp - cv2.blur(log_amp, (3, 3)) + 1j * np.angle(f)))) ** 2
+    sr = cv2.resize(cv2.GaussianBlur(sr.astype(np.float32), (0, 0), 2.5), (w, h))
+    detail = cv2.GaussianBlur(np.abs(cv2.Laplacian(cv2.GaussianBlur(gray, (0, 0), 0.8), cv2.CV_32F)), (0, 0), max(w, h) / 40)
+    shallow = np.percentile(detail, 95) / (np.percentile(detail, 50) + 1e-3)  # how much sharper the sharpest part is
+    ws = 0.5 if shallow > 6 else 0.3 if shallow > 3 else 0.1
+    sal = cv2.GaussianBlur((1 - ws) * (0.65 * _spread(differs) + 0.35 * _spread(sr)) + ws * _spread(detail), (0, 0), max(w, h) / 80)
+    mask = (sal >= max(0.5 * sal.max(), np.percentile(sal, 80))).astype(np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    total = float(sal[mask > 0].sum()) or 1
+    found = []
+    for i in range(1, n):
+        x, y, bw, bh, area = stats[i]
+        m = 0.03 * min(w, h)
+        edges = (x <= m) + (y <= m) + (x + bw >= w - m) + (y + bh >= h - m)
+        if bw >= 0.9 * w or bh >= 0.9 * h or area > 0.4 * w * h or edges >= 2:
+            continue  # a band right across the frame, or the corner of something (a branch, the foreground)
+        found.append((float(sal[labels == i].sum()), i, x, y, bw, bh))
+    if not found:
         return None
-    wts = sal[ys, xs]
-    fx, fy = (xs + 0.5) / 64, (ys + 0.5) / 64
-    if np.sqrt(np.cov(fx, aweights=wts)) > 0.2 or np.sqrt(np.cov(fy, aweights=wts)) > 0.2:
-        return None  # what stands out is scattered: no single subject
-    return [round(float(np.average(fx, weights=wts)), 3), round(float(np.average(fy, weights=wts)), 3)]
+    mass, i, x, y, bw, bh = max(found)
+    if mass < 0.45 * total:
+        return None  # several things stand out about as much: no single subject
+    ys, xs = np.nonzero(labels == i)
+    wt = sal[ys, xs]
+    return {"at": [round(float(np.average(xs + 0.5, weights=wt)) / w, 3), round(float(np.average(ys + 0.5, weights=wt)) / h, 3)],
+            "box": [round(x / w, 3), round(y / h, 3), round(bw / w, 3), round(bh / h, 3)]}
+
+
+def saliency_subject(rgb):
+    """(x, y) fractions of what stands out in the photo, or None (standout's point)."""
+    s = standout(rgb)
+    return s and s["at"]
+
+
+# What a photo is usually of, as the object detector (EfficientDet, COCO's names) calls it. The rest it knows (vases,
+# bananas, potted plants...) were mostly wrong on real photos: flowers and leaves are left to standout().
+SUBJECTS = {"person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "bird", "cat", "dog",
+            "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "kite", "surfboard", "skis", "snowboard",
+            "skateboard", "sports ball"}
+RIDERS = {"surfboard": "surfer", "skis": "skier", "snowboard": "snowboarder", "skateboard": "skater", "bicycle": "cyclist",
+          "motorcycle": "rider", "horse": "rider"}  # with a person on it: one subject
+OBJECT_SCORE = 0.4
+SAME_KIND = 0.4  # others of the same kind at least this share of the main one's size are in the photo with it (a couple)
+
+
+def _union(boxes):
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
+    return [round(x0, 3), round(y0, 3), round(x1 - x0, 3), round(y1 - y0, 3)]
+
+
+def _inside(p, b, pad=0.05):
+    return b[0] - pad <= p[0] <= b[0] + b[2] + pad and b[1] - pad <= p[1] <= b[1] + b[3] + pad
+
+
+def _edges(b, pad=0.005):
+    """How many of the frame's edges a box touches."""
+    return (b[0] <= pad) + (b[1] <= pad) + (b[0] + b[2] >= 1 - pad) + (b[1] + b[3] >= 1 - pad)
+
+
+ANIMALS = {"bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"}
+
+
+def _overlap(a, b):
+    return min(a[0] + a[2], b[0] + b[2]) > max(a[0], b[0]) and min(a[1] + a[3], b[1] + b[3]) > max(a[1], b[1])
+
+
+def find_subject(rgb, faces=(), objects=(), focus=None):
+    """{at: [x, y], box: [x, y, w, h] or None, by, label} (fractions) for what the photo is of, or None: the people's
+    eye line when there are faces, else what the object detector found (the one the camera focused on, else the
+    surest and biggest), else where the camera focused, else what stands out (standout). at is where the eye goes:
+    the eye line, or the head of a person seen without a face. rgb: about 320 px across; objects: [(name, score,
+    box)] from mediaindex.find_objects; focus: (x, y) from the camera, or None."""
+    faces = [f for f in faces if f]
+    if faces:
+        weights = [f[2] * f[3] for f in faces]
+        return {"at": [round(float(np.average([f[0] + f[2] / 2 for f in faces], weights=weights)), 3),
+                       round(float(np.average([f[1] + 0.4 * f[3] for f in faces], weights=weights)), 3)],
+                "box": _union(faces), "by": "faces", "label": "person" if len(faces) == 1 else "people"}
+    things = [(n, s, list(b)) for n, s, b in objects or () if n in SUBJECTS and s >= OBJECT_SCORE and b[2] * b[3] >= 0.0003]
+    people = [t for t in things if t[0] == "person"]
+    cands = []
+    for n, s, b in things:
+        if n in RIDERS:
+            rider = next((p for p in people if _overlap(p[2], b)), None)
+            if rider:
+                cands.append((RIDERS[n], max(s, rider[1]), _union([b, rider[2]]), rider[2]))
+                continue
+        if n == "person" and any(t[0] in RIDERS and _overlap(t[2], b) for t in things):
+            continue  # counted with what they ride
+        cands.append((n, s, b, b if n == "person" else None))
+    if cands:
+        pick = next((c for c in sorted(cands, key=lambda c: c[2][2] * c[2][3]) if focus and _inside(focus, c[2], 0.02)), None)
+        # surest and biggest, but not something cut off by the frame's edges (often a blurred shape in the foreground)
+        pick = pick or max(cands, key=lambda c: c[1] ** 2 * np.sqrt(c[2][2] * c[2][3]) * (1, 0.7, 0.3, 0.3, 1)[_edges(c[2])])
+        size = pick[2][2] * pick[2][3]
+        group = [c for c in cands if c[0] == pick[0] and c[1] >= 0.5 and c[2][2] * c[2][3] >= SAME_KIND * size] or [pick]
+        points = []
+        for name, _, box, person in group:
+            if person and person[3] > person[2]:  # upright: the eye goes to the head
+                points.append((person[0] + person[2] / 2, person[1] + 0.12 * person[3]))
+            elif name in ANIMALS and box[3] >= 0.7 * box[2]:  # an animal facing the camera: its head, near the top
+                points.append((box[0] + box[2] / 2, box[1] + 0.3 * box[3]))
+            else:
+                points.append((box[0] + box[2] / 2, box[1] + box[3] / 2))
+        wts = [c[2][2] * c[2][3] for c in group]
+        label = pick[0] if len(group) == 1 else {"person": "people"}.get(pick[0], pick[0] + "s")
+        return {"at": [round(float(np.average([p[0] for p in points], weights=wts)), 3), round(float(np.average([p[1] for p in points], weights=wts)), 3)],
+                "box": _union([c[2] for c in group]), "by": "object", "label": label}
+    seen = standout(rgb)
+    if focus and not seen:  # where the camera focused is only a guess at the subject: some cameras report the middle
+        return {"at": [round(float(focus[0]), 3), round(float(focus[1]), 3)], "box": None, "by": "focus", "label": None}
+    return seen and {**seen, "by": "stands out", "label": None}
+
+
+# ---------- more of what judges look for (docs: the photo critique notes): each only where it can be measured well ----------
+STANDS_APART, BLENDS = 55, 10  # colour difference (OpenCV's 8-bit CIE Lab) between the subject and what's right around it
+SHARPER = 3.0  # ...or the subject's detail this many times the surroundings': it stands apart by focus
+BRIGHT_SPOT = (0.002, 0.03)  # a bright patch at the edge this share of the frame pulls the eye; bigger is the sky
+BRIGHTER = 70  # ...and this much brighter (0-255) than what's around it: a hot spot, not white water in a bright scene
+SPACE_SUBJECT, SPACE_CLEAN = 0.04, 0.55  # a small subject with this share of the frame plain around it: negative space
+SCHEMES = {"opposites": "Complementary colours", "neighbours": "Harmonious, neighbouring colours", "one": "One colour family"}
+COLOURED = 0.15  # share of pixels with real colour before colour harmony is judged
+FAMILY = 0.12  # a hue family needs this share of the coloured pixels to count
+
+
+def separation(rgb, box):
+    """{tone, sharp}: how different the subject's colour and brightness are from what's right around it (CIE Lab
+    difference) and how much sharper its detail is, or None when the box is too small or fills the frame. rgb: about
+    320 px across; box: [x, y, w, h] fractions."""
+    import cv2
+
+    if not box or box[2] * box[3] < 0.004 or box[2] * box[3] > FILLS_AREA:
+        return None
+    h, w = rgb.shape[:2]
+    x, y, bw, bh = box
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    detail = np.abs(cv2.Laplacian(cv2.GaussianBlur(gray, (0, 0), 0.8), cv2.CV_32F))
+    cx, cy = (np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h
+    dx = np.abs(cx - (x + bw / 2))[None, :] / (bw / 2)  # 1 at the box's sides
+    dy = np.abs(cy - (y + bh / 2))[:, None] / (bh / 2)
+    core = (dx <= 0.6) & (dy <= 0.6)
+    ring = (np.maximum(dx, dy) > 1.1) & (dx <= 1.8) & (dy <= 1.8)
+    if core.sum() < 20 or ring.sum() < 40:
+        return None
+    tone = float(np.linalg.norm(np.median(lab[core], axis=0) - np.median(lab[ring], axis=0)))
+    sharp = float(np.percentile(detail[core], 75) / (np.percentile(detail[ring], 75) + 1))
+    return {"tone": round(tone, 1), "sharp": round(sharp, 2)}
+
+
+def bright_edge(rgb, box):
+    """Which edge ("top", "left"...) a small bright patch sits on, pulling the eye away from the subject, or None. A
+    bright band along a whole edge is the sky, and patches on the subject don't count. rgb: about 320 px across."""
+    import cv2
+
+    h, w = rgb.shape[:2]
+    gray = cv2.GaussianBlur(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), (0, 0), 1.5)
+    if np.median(gray) > 150:
+        return None  # a bright photo: one more bright patch doesn't stand out
+    top = max(225, float(np.percentile(gray, 99.5)))
+    if box:
+        x, y, bw, bh = box
+        inner = gray[int(y * h):int((y + bh) * h) + 1, int(x * w):int((x + bw) * w) + 1]
+        if inner.size and np.percentile(inner, 95) >= top - 10:
+            return None  # the subject is as bright: the eye goes there anyway
+    n, labels, stats, _ = cv2.connectedComponentsWithStats((gray >= top).astype(np.uint8))
+    m = 0.02 * min(w, h)
+    for i in range(1, n):
+        x0, y0, bw0, bh0, area = stats[i]
+        share = area / (w * h)
+        if not BRIGHT_SPOT[0] <= share <= BRIGHT_SPOT[1] or bw0 > 0.4 * w or bh0 > 0.4 * h:
+            continue
+        b = [x0 / w, y0 / h, bw0 / w, bh0 / h]
+        if box and _overlap(b, box):
+            continue
+        near = gray[max(0, y0 - bh0):y0 + 2 * bh0, max(0, x0 - bw0):x0 + 2 * bw0]
+        if float(np.median(near)) > top - BRIGHTER:
+            continue  # bright surroundings too (surf, cloud): not a lone hot spot
+        for side, touch in (("top", y0 <= m), ("bottom", y0 + bh0 >= h - m), ("left", x0 <= m), ("right", x0 + bw0 >= w - m)):
+            if touch:
+                return side
+    return None
+
+
+def colour_scheme(rgb):
+    """"one" (one colour family), "neighbours" (analogous), "opposites" (complementary), "busy" (four or more strong
+    colours) or None, from the hues of the pixels with real colour (PHLEARN's colour harmonies). rgb: about 320 px."""
+    import cv2
+
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    hue, sat, val = hsv[..., 0].astype(np.float32) * 2, hsv[..., 1] / 255, hsv[..., 2] / 255
+    keep = (sat > 0.25) & (val > 0.2)
+    if keep.mean() < COLOURED:
+        return None
+    hist = np.bincount((hue[keep] // 30).astype(int) % 12, weights=sat[keep], minlength=12)
+    hist /= hist.sum() or 1
+    fam, seen = [], set()  # families: runs of neighbouring 30° bins that each hold a real share
+    for i in np.argsort(-hist):
+        if hist[i] < 0.05 or i in seen:
+            continue
+        run = [i]
+        for step in (1, -1):
+            j = (i + step) % 12
+            while hist[j] >= 0.05 and j not in seen and j not in run and len(run) < 3:
+                run.append(j)
+                j = (j + step) % 12
+        seen.update(run)
+        share = float(hist[run].sum())
+        if share >= FAMILY:
+            fam.append((share, float(np.average([30 * k + 15 for k in run], weights=hist[run]))))
+    if not fam:
+        return None
+    if len(fam) >= 4:
+        return "busy"
+    if len(fam) == 1 and fam[0][0] >= 0.8:
+        return "one" if keep.mean() >= 0.5 else None  # a little colour in a grey scene isn't a colour scheme
+    apart = lambda a, b: min(abs(a - b), 360 - abs(a - b))
+    big = sorted(fam, reverse=True)[:2]
+    if len(big) == 2 and 150 <= apart(big[0][1], big[1][1]) <= 210 and big[1][0] >= 0.15:
+        return "opposites"
+    if all(apart(f[1], fam[0][1]) <= 60 for f in fam) and sum(f[0] for f in fam) >= 0.85:
+        return "neighbours"
+    return None
+
+
+def tonal_key(gray):
+    """"high" (bright and airy on purpose: almost no dark tones), "low" (dark and moody, with some bright light) or
+    None. gray: any size, 0-255."""
+    p5, mid, p99 = np.percentile(gray, (5, 50, 99))
+    if mid >= 175 and p5 >= 90:
+        return "high"
+    if mid <= 55 and p99 >= 170:
+        return "low"
+    return None
+
+
+def plain_share(gray):
+    """The share of the frame in plain, empty areas (little detail): sky, still water, a blank wall."""
+    import cv2
+
+    g = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), 1.2)
+    busy = cv2.dilate((np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)) > 22).astype(np.uint8), np.ones((5, 5), np.uint8))
+    return float(1 - busy.mean())
 
 
 def face_light(gray, faces):
@@ -147,11 +395,12 @@ def face_light(gray, faces):
             "behind": round(float(np.median(behind))), "hot": round(float((lower >= 250).mean()), 3)}
 
 
-def measure(rgb, faces=(), focus=None, turn=None):
-    """{colour, grey, contrast, tilt, subject, subject_by, cut, horizon, symmetry, face_light, turn} for a photo (RGB uint8
-    array, about 1000 px). horizon: how far down the frame a long level line sits (0-1), or None.
-    faces: [x, y, w, h] fractions of the main faces; focus: (x, y) fractions where the camera focused, or None; turn:
-    which way the only face looks (mediaindex.face_turn), kept as it is."""
+def measure(rgb, faces=(), focus=None, turn=None, objects=()):
+    """{colour, grey, contrast, tilt, subject, subject_box, subject_by, subject_label, cut, horizon, symmetry,
+    face_light, turn, apart, bright_edge, scheme, key, plain} for a photo (RGB uint8 array, about 1000 px). horizon:
+    how far down the frame a long level line sits (0-1), or None. faces: [x, y, w, h] fractions of the main faces;
+    focus: (x, y) fractions where the camera focused, or None; turn: which way the only face looks
+    (mediaindex.face_turn), kept as it is; objects: what the object detector found (mediaindex.find_objects)."""
     import cv2
 
     small = _small(np.ascontiguousarray(rgb), 320)
@@ -161,29 +410,27 @@ def measure(rgb, faces=(), focus=None, turn=None):
     lo, hi = np.percentile(lum, (2, 98))
     gray = cv2.cvtColor(_small(rgb, 640), cv2.COLOR_RGB2GRAY)
     faces = [f for f in faces if f]
-    if faces:  # the people's eye line, the bigger faces counting more
-        weights = [f[2] * f[3] for f in faces]
-        subject = [round(float(np.average([f[0] + f[2] / 2 for f in faces], weights=weights)), 3),
-                   round(float(np.average([f[1] + 0.4 * f[3] for f in faces], weights=weights)), 3)]
-        by = "faces"
-    elif focus:
-        subject, by = [round(float(focus[0]), 3), round(float(focus[1]), 3)], "focus"
-    else:
-        subject = saliency_subject(small)
-        by = "stands out" if subject else None
+    found = find_subject(small, faces, objects, focus) or {}
+    box = found.get("box")
     hz = horizon(_segments(gray), gray.shape[1], gray.shape[0])
     cut = sum(1 for x, y, w, h in faces if x <= EDGE_CUT or y <= EDGE_CUT or x + w >= 1 - EDGE_CUT or y + h >= 1 - EDGE_CUT)
     return {"v": LOOKS_V, "colour": round(colourfulness(small), 1), "grey": grey, "contrast": round(float(hi - lo) / 255, 3),
-            "tilt": tilt(gray), "subject": subject, "subject_by": by, "cut": cut,
+            "tilt": tilt(gray), "subject": found.get("at"), "subject_box": box, "subject_by": found.get("by"),
+            "subject_label": found.get("label"), "cut": cut,
             "horizon": hz["y"] if hz and abs(hz["angle"]) < TILTED else None, "symmetry": round(symmetry(gray), 2),
-            "face_light": face_light(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), faces), "turn": turn}
+            "face_light": face_light(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), faces), "turn": turn,
+            "apart": separation(small, box), "bright_edge": bright_edge(small, box) if found else None,
+            "scheme": None if grey else colour_scheme(small), "key": tonal_key(lum), "plain": round(plain_share(lum), 2)}
 
 
-def placement(subject):
-    """(0-1, note) for where the subject sits: on a third is best, centred is fine, jammed at an edge is weak."""
+def placement(subject, box=None):
+    """(0-1, note) for where the subject sits: on a third is best, on a thirds line or filling the frame nearly as
+    good, centred is fine, jammed at an edge is weak. subject: (x, y) where the eye goes; box: its [x, y, w, h]."""
     if not subject:
         return None, "no single subject"
     x, y = subject
+    if box and (box[2] >= FILLS or box[3] >= FILLS_TALL or box[2] * box[3] >= FILLS_AREA):
+        return 0.9, "subject fills the frame"
     third = min(np.hypot(x - a, y - b) for a in (1 / 3, 2 / 3) for b in (1 / 3, 2 / 3))
     if min(x, 1 - x, y, 1 - y) < EDGE:
         return 0.35, "subject at the very edge"
@@ -191,6 +438,8 @@ def placement(subject):
         return 1.0, "subject on a third"
     if np.hypot(x - 0.5, y - 0.5) <= CENTRED:
         return 0.8, "subject centred"
+    if min(abs(x - 1 / 3), abs(x - 2 / 3)) <= THIRD_LINE or min(abs(y - 1 / 3), abs(y - 2 / 3)) <= THIRD_LINE:
+        return 0.85, "subject on a thirds line"
     return 0.65, "subject off-centre"
 
 
@@ -345,10 +594,16 @@ def judge(looks, *, problems=(), sharp_score=None, soft=False, faces=0, judged=0
         else:
             v, n = ((0.45, "muted colour") if col < MUTED else (0.7, "moderate colour") if col < MODERATE
                     else (0.9, "good colour") if col < GOOD_COLOUR else (1.0, "vivid colour"))
+        scheme = looks.get("scheme")
+        if scheme == "busy":
+            v, n = min(v, 0.7), n + ", many strong colours compete"
+            tips.setdefault("colour", "Several strong colours compete for attention. Try a tighter crop, or a viewpoint with a simpler background.")
+        elif scheme in SCHEMES:
+            n += ", " + SCHEMES[scheme].lower()
         rows.append(("colour", "Colour", W["colour"], v, n))
 
     if looks:
-        v, n = placement(looks.get("subject"))
+        v, n = placement(looks.get("subject"), looks.get("subject_box"))
         head = headroom(face_boxes) if people else None
         if people and looks.get("cut") and not (head and head[0] is None):
             v, n = min(v if v is not None else 1, 0.2), "a face is cut off at the edge" if looks["cut"] == 1 else f"{looks['cut']} faces cut off at the edge"
@@ -377,6 +632,21 @@ def judge(looks, *, problems=(), sharp_score=None, soft=False, faces=0, judged=0
             n += ", horizon across the middle"
             tips["contrast"] = tips["colour"] = tips["gentle"] = (
                 "The horizon cuts the photo in half. Try it a third of the way up or down, giving more room to the sky or the land, whichever is better.")
+        # Figure and ground: a subject the same tone as what's behind it, and not sharper either, dissolves into it.
+        apart = looks.get("apart")
+        framed = not head and not (people and looks.get("cut"))  # a cut-off head says more
+        if framed and apart and v is not None and apart["tone"] < BLENDS and apart["sharp"] < 1.3:
+            n += ", subject blends into the background"
+            v = min(v, 0.6)
+            tips.setdefault("framing", "Your subject blends into what's behind it. Find a plainer or contrasting background, "
+                                       "move so it's against sky or shade, or use a wider aperture (smaller f-number) to blur it.")
+        # The brightest thing in the frame pulls the eye first: at an edge, away from the subject, it leads the eye out.
+        side = looks.get("bright_edge")
+        if framed and side and v is not None:
+            n += f", a bright spot at the {side} edge pulls the eye"
+            v = min(v, 0.75)
+            tips.setdefault("framing", f"The brightest thing in the frame is at the {side} edge, not on your subject, so the eye "
+                                       "goes there first. Crop it out, change your angle, or darken it when you edit.")
         rows.append(("framing", "Framing", W["framing"], v, n))
         t = looks.get("tilt")
         if t is not None:
@@ -705,30 +975,37 @@ def style_hits(small, vec, shutter=None):
     return hits
 
 
-def composition(rgb, faces=(), vec=None, shutter=None):
-    """What made it work, for the overlay: {subject, subject_by, horizon, symmetry, lines, triangle, hits: [{k, text}]}.
-    faces: [x, y, w, h] fractions of the main faces. rgb: about 1000 px across. vec: the photo's vector from the image
-    model, and shutter: seconds, for the style notes."""
+NAMES = {"person": "the person", "people": "the people", "surfer": "the surfer", "skier": "the skier", "snowboarder":
+         "the snowboarder", "skater": "the skater", "cyclist": "the cyclist", "rider": "the rider"}
+
+
+def composition(rgb, faces=(), vec=None, shutter=None, objects=(), focus=None):
+    """What made it work, for the overlay: {subject, subject_box, subject_by, subject_label, horizon, symmetry, lines,
+    triangle, hits: [{k, text}], tries: [{k, text}]}. hits are guides the photo follows; tries the few things a judge
+    would point out (a subject lost in its background, a bright spot at the edge). faces: [x, y, w, h] fractions of the
+    main faces. rgb: about 1000 px across. vec: the photo's vector from the image model, and shutter: seconds, for the
+    style notes. objects, focus: as find_subject."""
     import cv2
 
     small = _small(np.ascontiguousarray(rgb), 320)
     gray = cv2.cvtColor(_small(rgb, 640), cv2.COLOR_RGB2GRAY)
+    lum = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
     h, w = gray.shape
     faces = [f for f in faces if f]
-    if faces:
-        wts = [f[2] * f[3] for f in faces]
-        subject, by = [round(float(np.average([f[0] + f[2] / 2 for f in faces], weights=wts)), 3),
-                       round(float(np.average([f[1] + 0.4 * f[3] for f in faces], weights=wts)), 3)], "faces"
-    else:
-        subject = saliency_subject(small)
-        by = "stands out" if subject else None
+    found = find_subject(small, faces, objects, focus) or {}
+    subject, box, label = found.get("at"), found.get("box"), found.get("label")
+    what = NAMES.get(label) or (f"the {label}" if label else "the subject")
     segs = _segments(gray)
-    hits = []
-    _, where = placement(subject)
+    hits, tries = [], []
+    _, where = placement(subject, box)
     if where == "subject on a third":
-        hits.append({"k": "thirds", "text": "Subject on a thirds point"})
+        hits.append({"k": "thirds", "text": f"{what.capitalize()} on a thirds point"})
+    elif where == "subject on a thirds line":
+        hits.append({"k": "thirds_line", "text": f"{what.capitalize()} on a thirds line"})
     elif where == "subject centred":
-        hits.append({"k": "centre", "text": "Subject centred"})
+        hits.append({"k": "centre", "text": f"{what.capitalize()} centred"})
+    elif where == "subject fills the frame":
+        hits.append({"k": "fills", "text": f"{what.capitalize()} fills the frame: nothing else to look at"})
     hz = horizon(segs, w, h)
     if hz:
         if abs(hz["angle"]) < LEVEL:
@@ -745,7 +1022,7 @@ def composition(rgb, faces=(), vec=None, shutter=None):
         hits.append({"k": "symmetry", "text": "Symmetrical, left to right"})
     lines, to, point = leading_lines(segs, subject, w, h)
     if lines:
-        hits.append({"k": "lines", "text": "Lines lead the eye to the subject" if to == "subject" else "Lines lead the eye into the frame"})
+        hits.append({"k": "lines", "text": f"Lines lead the eye to {what}" if to == "subject" else "Lines lead the eye into the frame"})
     triangle = face_triangle(faces, w, h)
     if triangle:
         hits.append({"k": "triangle", "text": "The three faces make a triangle"})
@@ -753,6 +1030,27 @@ def composition(rgb, faces=(), vec=None, shutter=None):
     if behind:
         hits.append({"k": behind, "text": "Clean background: nothing competes with the subject" if behind == "clean"
                      else "Soft background makes the subject stand out"})
+    apart = separation(small, box)
+    if apart and not behind:
+        if apart["tone"] >= STANDS_APART or apart["sharp"] >= SHARPER:
+            hits.append({"k": "apart", "text": f"{what.capitalize()} stands apart from the background"
+                         + (" by focus" if apart["tone"] < STANDS_APART else "")})
+        elif apart["tone"] < BLENDS and apart["sharp"] < 1.3:
+            tries.append({"k": "blends", "text": f"{what.capitalize()} blends into the background: look for a plainer or contrasting one"})
+    if box and box[2] * box[3] <= SPACE_SUBJECT and plain_share(lum) >= SPACE_CLEAN:
+        hits.append({"k": "space", "text": f"Open space around {what} gives it room and scale"})
+    key = tonal_key(lum)
+    if key:
+        hits.append({"k": key + "_key", "text": "High key: bright and airy" if key == "high" else "Low key: dark and moody, lit where it matters"})
+    grey = float(cv2.cvtColor(small, cv2.COLOR_RGB2HSV)[..., 1].mean()) / 255 < GREY_SAT
+    scheme = None if grey else colour_scheme(small)
+    if scheme in SCHEMES:
+        hits.append({"k": "colours", "text": SCHEMES[scheme]})
+    elif scheme == "busy":
+        tries.append({"k": "busy", "text": "Many strong colours compete: a tighter crop would simplify it"})
+    side = bright_edge(small, box) if found else None
+    if side:
+        tries.append({"k": "bright_edge", "text": f"A bright spot at the {side} edge pulls the eye away from {what}"})
     hits += style_hits(small, vec, shutter)
-    return {"subject": subject, "subject_by": by, "horizon": hz, "symmetry": sym, "lines": lines, "lines_to": point,
-            "triangle": triangle, "hits": hits}
+    return {"subject": subject, "subject_box": box, "subject_by": found.get("by"), "subject_label": label, "horizon": hz,
+            "symmetry": sym, "lines": lines, "lines_to": point, "triangle": triangle, "hits": hits, "tries": tries}

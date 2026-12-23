@@ -316,6 +316,8 @@ def face_models_any_path():
             faces = mi.find_faces(img)
             box = faces[0][:4]
             found[folder] = (faces, mi.face_turn(img, box), mi.face_expressions(img, [box]))
+            if (folder / mi.OBJECT_MODEL).is_file():  # the object detector loads from there too, and sees her
+                assert any(n == "person" and sc > 0.5 for n, sc, _ in mi.find_objects(img)), mi.find_objects(img)
     for faces, turn, looks in found.values():
         assert len(faces) == len(by_path) == 1
         assert np.allclose([faces[0][0] * img.width, faces[0][1] * img.height, faces[0][2] * img.width, faces[0][3] * img.height], by_path[0][:4], atol=1e-3)

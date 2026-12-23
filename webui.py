@@ -1356,7 +1356,8 @@ def composition(path):
         model = db.execute("SELECT value FROM meta WHERE key = 'siglip_revision'").fetchone()
         same = not model or model[0] == mi.aesthetics.style_words().get("revision")  # vectors only compare within one model
         vec = np.frombuffer(row[0], dtype=np.float16).astype(np.float32) if row[0] and same else None
-        _composition[key] = mi.aesthetics.composition(np.asarray(img), boxes, vec, mi.shutter_seconds(row[1]))
+        _composition[key] = mi.aesthetics.composition(np.asarray(img), boxes, vec, mi.shutter_seconds(row[1]),
+                                                      mi.find_objects(img), mi.focus_point(path))
     return _composition[key]
 
 
@@ -2226,7 +2227,8 @@ def start_looks(folder, sources):
                 img = Image.open(make_thumb(path, "l")).convert("RGB")
                 img.thumbnail((1024, 1024))
                 turn = mi.face_turn(img, boxes[0]) if len(boxes) == 1 and boxes[0][3] >= 0.08 else None
-                mi.save_looks(path, mtime, mi.aesthetics.measure(np.asarray(img), boxes, turn=turn))
+                mi.save_looks(path, mtime, mi.aesthetics.measure(np.asarray(img), boxes, mi.focus_point(path), turn,
+                                                                 mi.find_objects(img)))
             except Exception:  # an unreadable photo: left without, judged on the rest
                 pass
             LOOKS["done"] += 1

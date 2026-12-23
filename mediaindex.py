@@ -1464,6 +1464,72 @@ def _landmarker():
     return _face_models.marker, _face_models.mp
 
 
+OBJECT_MODEL = "efficientdet_lite2.tflite"  # MediaPipe's object detector (COCO's 80 kinds of thing), for the subject
+
+
+def find_objects(img):
+    """[(name, score, [x, y, w, h] fractions)] of the things the object detector sees in a photo (PIL image or RGB
+    array, about 1000 px), surest first. [] when the model isn't there (a checkout without it): the subject is then
+    found by what stands out."""
+    if not hasattr(_face_models, "objects"):
+        _face_models.objects = None
+        if (MODELS / OBJECT_MODEL).is_file():
+            import mediapipe as mp
+            from mediapipe.tasks.python import BaseOptions, vision
+
+            _face_models.objects = vision.ObjectDetector.create_from_options(vision.ObjectDetectorOptions(
+                base_options=BaseOptions(model_asset_buffer=_model_bytes(OBJECT_MODEL).tobytes()), score_threshold=0.3, max_results=10))
+            _face_models.mp = mp
+            _markers.append(_face_models.objects)
+    det = _face_models.objects
+    if det is None:
+        return []
+    rgb = np.ascontiguousarray(np.asarray(img)[..., :3])
+    h, w = rgb.shape[:2]
+    found = det.detect(_face_models.mp.Image(image_format=_face_models.mp.ImageFormat.SRGB, data=rgb)).detections
+    return [(d.categories[0].category_name, round(float(d.categories[0].score), 2),
+             [round(d.bounding_box.origin_x / w, 3), round(d.bounding_box.origin_y / h, 3),
+              round(d.bounding_box.width / w, 3), round(d.bounding_box.height / h, 3)]) for d in found if d.categories]
+
+
+def focus_point(path):
+    """(x, y) fractions of the upright photo where the camera focused, or None if its file doesn't say (or it was
+    focused by hand). Sony keeps it in its maker notes (FocusLocation: width, height, x, y), Fujifilm as FocusPixel."""
+    import exifread
+
+    try:
+        with open(path, "rb") as f:
+            tags = exifread.process_file(f, details=True, stop_tag="FocusPixel")
+    except Exception:  # an unreadable or unusual file: no focus point
+        return None
+    if "manual" in str(tags.get("MakerNote FocusMode", "")).lower():
+        return None
+    x = y = None
+    loc = tags.get("MakerNote Tag 0x2027") if "sony" in str(tags.get("Image Make", "")).lower() else None
+    pixel = tags.get("MakerNote FocusPixel")
+    try:
+        if loc and len(loc.values) == 4 and loc.values[0] and loc.values[1]:
+            w, h, fx, fy = (float(v) for v in loc.values)
+            x, y = fx / w, fy / h
+        elif pixel and len(pixel.values) == 2:
+            w = float(str(tags.get("EXIF ExifImageWidth", 0)) or 0)
+            h = float(str(tags.get("EXIF ExifImageLength", 0)) or 0)
+            if w and h:
+                x, y = float(pixel.values[0]) / w, float(pixel.values[1]) / h
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    if x is None or not (0 < x < 1 and 0 < y < 1):
+        return None
+    turn = str(tags.get("Image Orientation", ""))  # the sensor's coordinates, turned the way the photo is shown
+    if "90 CW" in turn:
+        x, y = 1 - y, x
+    elif "90 CCW" in turn:
+        x, y = y, 1 - x
+    elif "180" in turn:
+        x, y = 1 - x, 1 - y
+    return round(x, 3), round(y, 3)
+
+
 def _eyes_and_smile(rgb, box):
     """(eyes closed 0-1, smile 0-1) for one face box in pixels, or (None, None) if the landmarker can't read it."""
     import cv2
