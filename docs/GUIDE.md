@@ -4,7 +4,7 @@ How each part works. New here? Start with the [README](../README.md): install it
 Cull for the keys.
 
 The tabs along the top are **Search**, **Cull**, **People** and **Tidy up** (Duplicates, Blurry and Unreadable, switched
-with the buttons under it). The **⚙** menu at the top right holds Import from card, Folders, Settings, _review, Ignored,
+with the buttons under it). The gear (**⚙**) menu at the top right holds Import from card, Folders, Settings, _review, Ignored,
 the version and Quit. The version line checks for a newer version; when there is one, an **Update** button shows next to
 the ⚙. **Quit** stops the app (not during an index run: quit when it's finished). Hover over (or tab to) any button for
 a short note on what it does.
@@ -31,7 +31,7 @@ camera plugged in by USB often doesn't show as a drive: use a card reader, or th
 Settings also shows where the index is, links to the API and index docs, and exports your marks.
 
 **Search** opens with example searches to click. Tick boxes show when you hover a photo (or once anything is ticked),
-and the bar's actions stay greyed until something is. In **Cull**, **✓ Pick**, **✕ Reject** and the stars under the
+and the bar along the bottom with what you can do to them appears once something is. In **Cull**, **Pick**, **Reject** and the stars under the
 photo do what P, X and 1–5 do, and light up to show the photo's marks.
 
 **Settings on photo** (I, in Cull and in a photo's preview, as Lightroom's info overlay) shows the shutter speed,
@@ -72,7 +72,7 @@ _review and Cull's Deletes all refuse it, wherever the edit lives. Groups where 
 
 **RAW + JPEG** of one shot (same folder, same name) show as one card ("JPG + ORF") everywhere; ticking it ticks both.
 
-**Ignore**: "Ignore this set" on a duplicate group, or "Ignore this folder" (on a photo's preview, or next to a chosen
+**Ignore**: "Ignore set" on a duplicate group, or "Ignore this folder" (in the **More** menu of a photo's preview, or next to a chosen
 folder), leaves them out of Duplicates, Blurry and Unreadable, here and over MCP, until you undo it in **Ignored** (in
 the ⚙ menu). Search still finds them. A set that gains a new look-alike comes back. **"Ignore duplicates in <folder>"**
 on a duplicate group is for a folder of look-alikes kept on purpose: groups that are all inside it stop showing in
@@ -125,16 +125,16 @@ Duplicates, but a copy elsewhere still shows, and Blurry and Unreadable still lo
   **Sharpness 0–100** compared with the rest of the shoot (on the faces for photos of people) and flags for
   blurry, eyes closed and exposure. Every photo also gets **suggested stars** (dim until you rate it) from focus,
   eyes open, smiles, exposure, contrast, colour, framing (rule of thirds) and a level horizon, weighted by the kind
-  of shoot (asked the first time a shoot is opened; **This shoot** changes it). Stars are shared out across the shoot
+  of shoot (asked the first time a shoot is opened; the menu beside the shoot's name changes it). Stars are shared out across the shoot
   (about the top 10% get 5), capped by problems; only a moment's best frame keeps the top stars. Colour and framing
   are measured in the background from the large previews the first time a shoot is opened (kept in `cull_looks`).
   **Videos** in the shoot are in it too, where they were filmed (by their recorded date, else the file's time), each
   on its own, with ▶ and their length: hovering one plays it muted (or flips through its frames), and the viewer plays
   it (muted to start), converting one the browser can't play first, with a progress bar, as the preview does. P, X,
   stars, Selects and Deletes work on videos as on photos; O plays it in the computer's own player.
-  Shift I shows the Why? card; A accepts (pick with the suggested stars, next group). Side panel: Show all photos, the
-  best of each moment, person (named people, else the face groups), group of people, or kind of shot; order as
-  taken, sharpest or best first; Show (not decided, picks, rejects, 3★ and up, suggested 4★ / 5★, smiling,
+  Shift I shows the Why? card; A accepts (pick with the suggested stars, next group). The side panel has **Show**: all photos, the
+  best of each moment, person (named people, else the face groups), group of people, or kind of shot; **Sort**: as
+  taken, sharpest or best first; **Filter** (not decided, picks, rejects, 3★ and up, suggested 4★ / 5★, smiling,
   problems, eyes closed, blurry), the groups as thumbnails. **Open in …** (Ctrl E) opens the photo in Photoshop or the
   editor chosen with ▾ (Lightroom Classic, Affinity, Capture One, darktable, GIMP or any app; kept in
   `webui-settings.json`); **Show file** (Ctrl R) shows it in Explorer. The viewer has **Open in …** too (the RAW twin
@@ -157,7 +157,7 @@ Duplicates, but a copy elsewhere still shows, and Blurry and Unreadable still lo
   the values in that shoot; the order menu sorts by any of them too.
   **Copy picks to Selects…** lists the files first, then copies them into `<shoot>\Selects` (never overwriting a
   photo; a RAW's `.xmp` edits come along and are refreshed if the original's is newer; RAWs without one get an
-  `.xmp` with their stars). **Open Selects folder**, **Picks in Photoshop**. **Move rejects to Deletes…** lists, then
+  `.xmp` with their stars). **Open Selects folder** and **Picks in Photoshop** are under **More**. **Move rejects to Deletes…** lists, then
   moves the X'd photos (RAW, JPEG and edits) into `<shoot>\Deletes`; Undo or **Put back from Deletes** moves them
   back. The index follows the files, and shoots leave out their Deletes folder. **Exclude a person…**: click a face
   of someone who asked not to be in the photos; every photo they seem to be in is listed to check, then marked X
@@ -170,7 +170,7 @@ waiting for date/colours/faces, faces not yet grouped); **Update index** next to
 background (low priority, no window) and shows its progress. Only one index run can go at a time, from the
 button or the command line (`index.lock`). Ticking: click a
 checkbox or a caption; shift-click ticks or unticks everything since the last one. Duplicate groups have
-"Tick others" and "Untick group". The bar shows how much space the ticked photos take.
+"Tick others" and "Untick". The bar shows how much space the ticked photos take.
 
 The Delete key sends the ticked photos to the Recycle Bin (or, in the large preview, the photo shown), after the
 usual confirmation.
@@ -180,8 +180,8 @@ only their photos; a link offers the plain word search instead. On a person's pa
 more like someone else come first with a **check** badge (tick them and press "Not ...").
 
 **Only in folder**: type a folder inside Pictures (`Sports/Soccer`) or a full path
-and press Enter, or press **📁 Choose…** to pick it in the folder picker; subfolders are included. While a folder is set the box turns yellow, the status line says so,
-and **✕ All folders** clears it. In the large preview, **Only this folder** fills it in for that photo.
+and press Enter, or press the folder button to pick it in the folder picker; subfolders are included. While a folder is set the box is highlighted, the status line says so,
+and the **×** in it clears it. In the large preview, **More**, then **Only this folder** fills it in for that photo.
 Works in Search, Duplicates, Blurry and Unreadable, and as `folder` in the AI tools.
 
 Actions on the ticked photos: send to the Windows Recycle Bin, move to `_review\<same subfolder>` in that photo location

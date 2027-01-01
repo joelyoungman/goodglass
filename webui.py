@@ -32,7 +32,7 @@ import cardimport
 import desktop
 import mediaindex as mi
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 PORT = int(os.environ.get("MEDIA_INDEX_PORT", 8000))  # another port only for trying out a second copy
 REVIEW = "_review"  # each location has its own: <location>\_review\<same subfolder>
 EXPORT_DIR = Path.home() / "Downloads" / "GoodGlass export"
